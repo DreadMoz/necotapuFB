@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ねこたぷ 対戦の通信テスト</title>
+<style>
+  body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", sans-serif; background:#fffaf2; color:#333; margin:0; padding:16px; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 1.4em; margin: 0 0 4px; }
+  .sub { color:#777; font-size:.9em; margin-bottom:16px; }
+  section { background:#fff; border:1px solid #eadfcf; border-radius:10px; padding:12px 16px; margin-bottom:12px; }
+  h2 { font-size:1.05em; margin:0 0 8px; }
+  label { display:inline-block; font-size:.9em; margin:6px 12px 2px 0; }
+  input { padding:5px 7px; font-size:1em; border:1px solid #ccc; border-radius:6px; width:9em; }
+  button { font-size:.95em; padding:7px 12px; margin:6px 6px 0 0; border:none; border-radius:8px; background:#f0a040; color:#fff; cursor:pointer; }
+  button.bad { background:#c66; }
+  table { width:100%; border-collapse:collapse; font-size:.95em; }
+  td, th { border-bottom:1px solid #eee; padding:5px 4px; text-align:left; }
+  .ok { color:#1a8f3c; font-weight:bold; }
+  .ng { color:#c62828; font-weight:bold; }
+  #log { font-family: monospace; font-size:.75em; white-space:pre-wrap; max-height:320px; overflow:auto; background:#f7f7f7; padding:6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ねこたぷ 対戦の通信テスト</h1>
+  <div class="sub">Unity なしで netrace.js（WebGL/netrace.js）を動かします。2 つのブラウザで、同じドメインの別アカウントでログインして試します。</div>
+
+  <section>
+    <h2>1. ログインと接続</h2>
+    <button id="btnLogin">Google でログイン</button>
+    <button id="btnGuest">ゲストでログイン</button>
+    <button id="btnLogout">ログアウト</button>
+    <span id="who">まだログインしていません</span><br>
+    <button id="btnConnect">接続（raceConnectFromUnity）</button>
+    <span id="bytes"></span>
+  </section>
+
+  <section>
+    <h2>2. へや</h2>
+    <label>あいことば <input id="code" value="ab12" maxlength="4"></label>
+    <label>お題番号 <input id="odai" value="c1"></label>
+    <label>装備 <input id="equip" value="201,3,0,5,0,0,2"></label>
+    <label>Kpm <input id="kpm" value="80" type="number"></label><br>
+    <button id="btnCreate">へやを つくる</button>
+    <button id="btnJoin">へやに はいる</button>
+    <button id="btnStart">スタート（主催者）</button>
+    <button id="btnLeave">でる（raceLeaveFromUnity）</button>
+    <div id="state" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>3. 席のようす</h2>
+    <table id="seats"></table>
+    <div id="race" style="margin-top:6px"></div>
+  </section>
+
+  <section>
+    <h2>4. ルールが効くか（わざと まちがえる。PERMISSION_DENIED になれば OK）</h2>
+    <button class="bad" id="badFast">1 秒で 2 回 進み具合を送る</button>
+    <button class="bad" id="badSeat4">席 4 に入る</button>
+    <button class="bad" id="badOther">ほかの子の席に書く</button>
+    <button class="bad" id="badLateJoin">スタート後に席 3 に入る</button>
+    <button class="bad" id="badCnt">へやを作らずにカウンターだけ増やす</button>
+    <button class="bad" id="badBig">大きすぎる文字数を送る</button>
+    <table id="badResults" style="margin-top:6px"></table>
+  </section>
+
+  <section>
+    <h2>くわしい記録（Unity に届く内容）</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getDatabase, ref, set, update, serverTimestamp, enableLogging } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+// 公開されている Web 用の設定値（index.html と同じプロジェクト）
+const firebaseConfig = {
+  apiKey: "AIzaSyAlz5pYr-M5MzY_es94f2zNphBBMiJ5TXs",
+  authDomain: "necotapufb.firebaseapp.com",
+  projectId: "necotapufb",
+  storageBucket: "necotapufb.firebasestorage.app",
+  messagingSenderId: "794942101336",
+  appId: "1:794942101336:web:e244937b77bb056a43772d"
+};
+const DB_URL = "https://necotapufb-default-rtdb.asia-southeast1.firebasedatabase.app";
+window.app = initializeApp(firebaseConfig);
+window.auth = getAuth(window.app);
+
+const $ = (id) => document.getElementById(id);
+function log(msg) {
+  const el = $("log");
+  el.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+}
+
+// ------------------------------------------------------------
+// Unity のかわり：SendMessage を受けて画面に出す
+// ------------------------------------------------------------
+const me = { path: null, seat: 0, host: false };
+const seats = {};      // 席 → { e, k, c, f, gone }
+let raceTimer = null;
+
+window.unityInstance = {
+  SendMessage(obj, method, arg) {
+    log(`${obj}.${method}(${arg})`);
+    let v = null;
+    try { v = arg ? JSON.parse(arg) : null; } catch (_) { v = arg; }
+    switch (method) {
+      case "OnRaceCreated":
+      case "OnRaceJoined":
+        me.seat = v.seat; me.host = v.seat === 1 || v.host === true;
+        me.path = `r/${myPrefix()}/${v.code}`;
+        seats[v.seat] = Object.assign(seats[v.seat] || {}, { e: $("equip").value, k: Number($("kpm").value), me: true });
+        break;
+      case "OnRaceSeat": seats[v.seat] = Object.assign(seats[v.seat] || {}, { e: v.e, k: v.k, gone: false }); break;
+      case "OnRaceProgress": (seats[v.seat] ||= {}).c = v.c; break;
+      case "OnRaceFinal": (seats[v.seat] ||= {}).f = `${v.c}（ミス ${v.x}）`; break;
+      case "OnRaceDisconnected": (seats[v.seat] ||= {}).gone = true; break;
+      case "OnRaceReconnected": (seats[v.seat] ||= {}).gone = false; break;
+      case "OnRaceStart": runRace(v); break;
+      case "OnRaceClosed":
+      case "OnRaceLeft":
+        stopRace(); me.path = null; me.seat = 0;
+        for (const k of Object.keys(seats)) delete seats[k];
+        break;
+    }
+    render();
+  }
+};
+
+function myPrefix() {
+  const email = (window.auth.currentUser && window.auth.currentUser.email) || "";
+  return (email.split("@")[1] || "").toLowerCase().replace(/\./g, "_").slice(0, 3);
+}
+
+function render() {
+  $("state").textContent = me.path ? `へや：${me.path}　自分の席：${me.seat}${me.host ? "（主催者）" : ""}` : "へやに入っていません";
+  const rows = Object.keys(seats).sort().map((s) => {
+    const d = seats[s];
+    return `<tr><td>${s}${d.me ? "（自分）" : ""}</td><td>${d.e || "-"}</td><td>${d.k ?? "-"}</td><td>${d.c ?? "-"}</td><td>${d.f || "-"}</td><td>${d.gone ? '<span class="ng">切れた</span>' : ""}</td></tr>`;
+  }).join("");
+  $("seats").innerHTML = "<tr><th>席</th><th>装備</th><th>Kpm</th><th>文字数</th><th>結果</th><th></th></tr>" + rows;
+}
+
+// スタートを受けたら、開始時刻に合わせて 60 秒走る（5 秒ごとに文字数を送り、最後に結果を送る）
+function runRace(v) {
+  stopRace();
+  const kpm = Number($("kpm").value) || 60;
+  let count = 0, elapsed = 0, miss = 0;
+  $("race").textContent = `シード ${v.seed}、コースの Kpm ${v.k}、${(v.startInMs / 1000).toFixed(1)} 秒後にスタート`;
+  raceTimer = setTimeout(function tick() {
+    if (elapsed === 0) $("race").textContent = "スタート！";
+    elapsed += 5;
+    count += Math.round(kpm / 12 * (0.7 + Math.random() * 0.6));
+    if (Math.random() < 0.5) miss++;
+    seats[me.seat] = Object.assign(seats[me.seat] || {}, { c: count });
+    if (elapsed < 60) {
+      window.raceSendProgressFromUnity(count);
+      $("race").textContent = `${elapsed} 秒：${count} 文字`;
+      raceTimer = setTimeout(tick, 5000);
+    } else {
+      window.raceSendFinalFromUnity(count, miss);
+      seats[me.seat].f = `${count}（ミス ${miss}）`;
+      $("race").textContent = `おわり：${count} 文字、ミス ${miss}`;
+      raceTimer = null;
+    }
+    render();
+  }, Math.max(0, v.startInMs) + 5000);
+}
+function stopRace() { if (raceTimer) clearTimeout(raceTimer); raceTimer = null; }
+
+// ------------------------------------------------------------
+// ログインと接続
+// ------------------------------------------------------------
+onAuthStateChanged(window.auth, (u) => {
+  $("who").textContent = u ? `ログイン中：${u.isAnonymous ? "ゲスト" : u.email}` : "まだログインしていません";
+});
+$("btnLogin").onclick = () => signInWithPopup(window.auth, new GoogleAuthProvider()).catch((e) => log("ログイン失敗: " + e.message));
+$("btnGuest").onclick = () => signInAnonymously(window.auth).catch((e) => log("ログイン失敗: " + e.message));
+$("btnLogout").onclick = () => signOut(window.auth);
+
+// index.html の raceConnectFromUnity と同じ（読み込む場所だけちがう）
+window.raceConnectFromUnity = function () {
+  import("../../WebGL/netrace.js?v=" + Date.now())
+    .then((m) => m.connect())
+    .catch((e) => log("netrace.js の読み込みに失敗しました: " + e.message));
+};
+$("btnConnect").onclick = () => window.raceConnectFromUnity();
+
+$("btnCreate").onclick = () => window.raceCreateRoomFromUnity($("code").value, $("odai").value, $("equip").value, Number($("kpm").value));
+$("btnJoin").onclick = () => window.raceJoinRoomFromUnity($("code").value, $("equip").value, Number($("kpm").value));
+$("btnStart").onclick = () => window.raceStartFromUnity();
+$("btnLeave").onclick = () => window.raceLeaveFromUnity();
+
+// 受け取った量の目安（nettest と同じしくみ。暗号化などの余分は含まない）
+let recvBytes = 0, recvMsgs = 0;
+enableLogging((line) => {
+  const m = String(line).match(/from server:\s*(.*)$/i);
+  if (m) { recvBytes += new TextEncoder().encode(m[1]).length; recvMsgs++; }
+  $("bytes").textContent = `受け取った量：約 ${(recvBytes / 1024).toFixed(1)} KB（${recvMsgs} 通）`;
+}, false);
+
+// ------------------------------------------------------------
+// ルールが効くか（netrace.js を通さずに直接書く）
+// ------------------------------------------------------------
+async function expectDenied(name, fn) {
+  let result;
+  try { await fn(); result = '<span class="ng">書けてしまった（NG）</span>'; }
+  catch (e) { result = /permission/i.test(String(e.code || e.message)) ? '<span class="ok">拒否された（OK）</span>' : `エラー：${e.message}`; }
+  $("badResults").insertAdjacentHTML("beforeend", `<tr><td>${new Date().toLocaleTimeString()}</td><td>${name}</td><td>${result}</td></tr>`);
+}
+const db = () => getDatabase(window.app, DB_URL);
+const need = () => { if (!me.path) { alert("先にへやに入ってください"); return false; } return true; };
+
+$("badFast").onclick = () => need() && expectDenied("1 秒で 2 回送る（2 回目）", async () => {
+  const r = ref(db(), `${me.path}/c/${me.seat}`);
+  await set(r, { c: 1, t: serverTimestamp() }).catch(() => {});   // 1 回目（スタート前ならここでも拒否される）
+  await set(r, { c: 2, t: serverTimestamp() });
+});
+$("badSeat4").onclick = () => need() && expectDenied("席 4 に入る", () =>
+  set(ref(db(), `${me.path}/m/4`), window.auth.currentUser.uid));
+$("badOther").onclick = () => need() && expectDenied("ほかの子の席に書く", () => {
+  const other = [1, 2, 3].find((s) => s !== me.seat);
+  return set(ref(db(), `${me.path}/p/${other}`), { e: "1", k: 1 });
+});
+$("badLateJoin").onclick = () => need() && expectDenied("スタート後に席 3 に入る", () =>
+  set(ref(db(), `${me.path}/m/3`), window.auth.currentUser.uid));
+$("badCnt").onclick = () => expectDenied("カウンターだけ増やす", () =>
+  update(ref(db()), { "cnt/n": 999999 }));
+$("badBig").onclick = () => need() && expectDenied("文字数 99999 を送る", () =>
+  set(ref(db(), `${me.path}/c/${me.seat}`), { c: 99999, t: serverTimestamp() }));
+
+render();
+</script>
+</body>
+</html>

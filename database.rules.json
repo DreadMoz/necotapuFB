@@ -1,0 +1,102 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "nettest": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true"
+    },
+
+    "cfg": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous'"
+    },
+
+    "cnt": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous'",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true && newData.exists() && newData.parent().child('u').child(auth.uid).val() == now",
+      ".validate": "newData.hasChildren(['day', 'n']) && newData.child('day').val() * 86400000 <= now + 32400000 && now + 32400000 < (newData.child('day').val() + 1) * 86400000 && newData.child('n').val() <= root.child('cfg').child('roomsPerDay').val() && ((data.child('day').val() == newData.child('day').val() && newData.child('n').val() == data.child('n').val() + 1) || ((!data.exists() || data.child('day').val() < newData.child('day').val()) && newData.child('n').val() == 1))",
+      "day": { ".validate": "newData.isNumber()" },
+      "n": { ".validate": "newData.isNumber()" },
+      "$other": { ".validate": false }
+    },
+
+    "u": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true && auth.uid == $uid && newData.exists()",
+        ".validate": "newData.val() == now && (!data.exists() || data.val() <= now - 60000)"
+      }
+    },
+
+    "r": {
+      "$p": {
+        "$code": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true && auth.token.email.toLowerCase().endsWith('@' + data.child('d').val())",
+          ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true && ((!newData.exists() && data.child('h').val() == auth.uid) || (newData.exists() && (!data.exists() || data.child('t').val() < now - 7200000) && $code.matches(/^[A-Z0-9]{4}$/) && newData.child('h').val() == auth.uid && newData.child('m').child('1').val() == auth.uid && !newData.child('m').child('2').exists() && !newData.child('m').child('3').exists() && newData.child('p').child('1').exists() && !newData.child('p').child('2').exists() && !newData.child('p').child('3').exists() && !newData.child('s').exists() && !newData.child('c').exists() && !newData.child('f').exists() && !newData.child('x').exists() && newData.parent().parent().parent().child('u').child(auth.uid).val() == now && (newData.parent().parent().parent().child('cnt').child('n').val() != root.child('cnt').child('n').val() || newData.parent().parent().parent().child('cnt').child('day').val() != root.child('cnt').child('day').val())))",
+          ".validate": "newData.hasChildren(['d', 'h', 't', 'o'])",
+
+          "d": { ".validate": "newData.isString() && newData.val().length <= 100 && $p.length == 3 && newData.val().replace('.', '_').beginsWith($p) && auth.token.email.toLowerCase().endsWith('@' + newData.val())" },
+          "h": { ".validate": "newData.isString()" },
+          "t": { ".validate": "newData.val() == now" },
+          "o": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16" },
+
+          "m": {
+            "$seat": {
+              ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.email_verified == true && $seat.matches(/^[1-3]$/) && !data.exists() && newData.val() == auth.uid && data.parent().parent().child('h').exists() && !data.parent().parent().child('s').exists() && data.parent().child('1').val() != auth.uid && data.parent().child('2').val() != auth.uid && data.parent().child('3').val() != auth.uid && auth.token.email.toLowerCase().endsWith('@' + data.parent().parent().child('d').val())",
+              ".validate": "$seat.matches(/^[1-3]$/) && newData.isString()"
+            }
+          },
+
+          "p": {
+            "$seat": {
+              ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && newData.exists() && newData.parent().parent().child('m').child($seat).val() == auth.uid && !data.parent().parent().child('s').exists()",
+              ".validate": "$seat.matches(/^[1-3]$/) && newData.hasChildren(['e', 'k'])",
+              "e": { ".validate": "newData.isString() && newData.val().matches(/^[0-9,-]{1,60}$/)" },
+              "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2000" },
+              "$other": { ".validate": false }
+            }
+          },
+
+          "s": {
+            ".write": "auth != null && !data.exists() && data.parent().child('h').val() == auth.uid && (data.parent().child('m').child('2').exists() || data.parent().child('m').child('3').exists())",
+            ".validate": "newData.hasChildren(['sd', 'k', 'at'])",
+            "sd": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2147483647" },
+            "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2000" },
+            "at": { ".validate": "newData.isNumber() && newData.val() >= now + 1000 && newData.val() <= now + 15000" },
+            "$other": { ".validate": false }
+          },
+
+          "c": {
+            "$seat": {
+              ".write": "auth != null && newData.exists() && data.parent().parent().child('m').child($seat).val() == auth.uid && data.parent().parent().child('s').exists() && now >= data.parent().parent().child('s').child('at').val() - 2000 && now <= data.parent().parent().child('s').child('at').val() + 70000",
+              ".validate": "newData.hasChildren(['c', 't']) && (!data.exists() || (now >= data.child('t').val() + 4000 && newData.child('c').val() >= data.child('c').val()))",
+              "c": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1500" },
+              "t": { ".validate": "newData.val() == now" },
+              "$other": { ".validate": false }
+            }
+          },
+
+          "f": {
+            "$seat": {
+              ".write": "auth != null && !data.exists() && newData.exists() && data.parent().parent().child('m').child($seat).val() == auth.uid && data.parent().parent().child('s').exists() && now >= data.parent().parent().child('s').child('at').val() + 55000 && now <= data.parent().parent().child('s').child('at').val() + 600000",
+              ".validate": "newData.hasChildren(['c', 'x'])",
+              "c": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1500" },
+              "x": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5000" },
+              "$other": { ".validate": false }
+            }
+          },
+
+          "x": {
+            "$seat": {
+              ".write": "auth != null && data.parent().parent().child('m').child($seat).val() == auth.uid && (newData.val() == true || (!newData.exists() && !data.parent().parent().child('s').exists()))",
+              ".validate": "newData.val() == true"
+            }
+          },
+
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
