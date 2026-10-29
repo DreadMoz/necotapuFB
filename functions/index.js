@@ -218,8 +218,53 @@ exports.updateDailyRanking = functions.pubsub
   .timeZone("Asia/Tokyo")
   .onRun(async (context) => {
     await runDailyRankingLogic();
+    // 対戦のへやの掃除（失敗してもランキングには影響させない）
+    try {
+      await cleanupRaceRooms();
+    } catch (e) {
+      console.error("対戦のへやの掃除に失敗しました:", e);
+    }
     return null;
   });
+
+// 対戦のへや（Realtime Database）の掃除
+// r/{p}/{code}: 作成時刻 t が2時間より前（t が無い壊れたへやも）を削除
+// u/{uid}: 作成時刻が1日より前のものを削除
+const RACE_DB_URL = "https://necotapufb-default-rtdb.asia-southeast1.firebasedatabase.app";
+async function cleanupRaceRooms() {
+  const rdb = admin.app().database(RACE_DB_URL);
+  const now = Date.now();
+  const roomLimit = now - 2 * 60 * 60 * 1000;
+  const userLimit = now - 24 * 60 * 60 * 1000;
+  const updates = {};
+  let roomCount = 0;
+  let userCount = 0;
+
+  const rSnap = await rdb.ref("r").once("value");
+  rSnap.forEach(prefixSnap => {
+    prefixSnap.forEach(roomSnap => {
+      const t = roomSnap.child("t").val();
+      if (typeof t !== "number" || t < roomLimit) {
+        updates[`r/${prefixSnap.key}/${roomSnap.key}`] = null;
+        roomCount++;
+      }
+    });
+  });
+
+  const uSnap = await rdb.ref("u").once("value");
+  uSnap.forEach(userSnap => {
+    const t = userSnap.val();
+    if (typeof t !== "number" || t < userLimit) {
+      updates[`u/${userSnap.key}`] = null;
+      userCount++;
+    }
+  });
+
+  if (roomCount + userCount > 0) {
+    await rdb.ref().update(updates);
+  }
+  console.log(`対戦のへやを ${roomCount} 件、作成記録を ${userCount} 件 消しました`);
+}
 
 // ランキング集計ロジック本体（曜日による分岐あり）
 async function runDailyRankingLogic() {

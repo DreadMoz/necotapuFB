@@ -190,6 +190,17 @@
           productVersion: "unset", // UnityのWebGLビルド設定から自動で取得できないため、明示的に設定
           showBanner: unityShowBanner,
         };
+
+        // ネット対戦の通信は netrace.js にまとめている。アプリを開いただけでは読み込まず、
+        // 対戦モードに入ったときに Unity がこの関数を呼んだ時点で読み込んで接続する。
+        window.raceConnectFromUnity = function() {
+            import("./netrace.js" + cacheBust)
+                .then(function(m) { m.connect(); })
+                .catch(function(e) {
+                    console.error("netrace.js の読み込みに失敗しました:", e);
+                    if (window.unityInstance) window.unityInstance.SendMessage('OnlineRace', 'OnRaceError', 'load');
+                });
+        };
         
         // 奈良県e-net用の市町村グルーピング定義（nara_config.jsonから読み込む）
         let NARA_CITY_GROUPS = {};

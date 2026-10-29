@@ -37,7 +37,7 @@ Firebase SDK は Unity 側ではなく **`index.html` 内の JavaScript** が使
 キー入力も JS 側で受けて `SendMessage('TypingSoft', 'HandleExternalInput', event.key)` で渡す（OS/IME 依存回避のため「押したキー」ではなく「入力文字」で判定）。
 
 ### index.html は 2 箇所にある
-`Assets/WebGLTemplates/necotapu/index.html`（テンプレート、**gitignore 対象**・機密含む）と `WebGL/index.html`（ビルド出力・Hosting 配信物、git 管理）。内容は同一で、Unity ビルドでテンプレートが WebGL/ にコピーされる。**JS を修正するときは両方を揃える**（ビルドし直さずにデプロイするなら WebGL/ 側が実際に配信される）。
+`Assets/WebGLTemplates/necotapu/index.html`（テンプレート、git 管理）と `WebGL/index.html`（ビルド出力・Hosting 配信物、git 管理）。内容は同一で、Unity ビルドでテンプレートが WebGL/ にコピーされる。**JS を修正するときは両方を揃える**（ビルドし直さずにデプロイするなら WebGL/ 側が実際に配信される）。
 
 ### Firestore 保存とコスト対策
 - 保存先は `users/{uid}`。通常のゲーム保存は `GameManager.saveGameData()` → `FirestoreConnection.SaveCombinedDataToFB()` → `SaveCombinedDataToFBJslib` に**統一済み**（時間制限付き）。初回のみ `SaveInitialData()`（制限なし）。
@@ -68,7 +68,7 @@ Firebase SDK は Unity 側ではなく **`index.html` 内の JavaScript** が使
 
 ## 注意事項
 
-- 機密のため gitignore されているファイル: `Assets/ScriptableObject/FirebaseConfig.asset`, `AppSettings.asset`, `Assets/Script/GoogleServiceAccount.cs`, テンプレートの `index.html`。
+- 機密のため gitignore されているファイル: `Assets/ScriptableObject/FirebaseConfig.asset`, `AppSettings.asset`, `Assets/Script/GoogleServiceAccount.cs`。テンプレートの `index.html` は `.gitignore` に書いてあるが、以前から git で管理している（中身は公開される `WebGL/index.html` と同じ。2026-10-29 確認）。
 - `Assets/AssetsOld/`, `Assets/AssetsForItems/` は gitignore 対象（ローカルのみ）。
 - `WebGL/Build/` は git で管理しない（2026-10-27 決定）。ビルドの保管は R2 と ~/necotapu_release/ で行う。
 - `server/saml-auth-server.js`, `GoogleSheets.cs`, `*Gss*` 系 jslib はいいネットなら版（スプレッドシート/SAML）の名残とみられ、C# や index.html からの参照は見当たらない。
