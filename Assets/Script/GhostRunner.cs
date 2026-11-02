@@ -25,6 +25,7 @@ public class GhostRunner : MonoBehaviour
     [SerializeField] private float heightOffset = 0f;       // 自分のねこからの上下のずれ（+で上）
     [SerializeField] private float sideOffset = 0f;         // いつも左右にずらす量（+で右）
     [SerializeField] private float noGhostMessageTime = 3f; // 「まだ いないよ」を表示する秒数
+    [SerializeField] private float onlineAlpha = 0.85f;     // ネット対戦の相手の不透明度（ゴーストより不透明に）
 
     [Header("ゴーストの速さの変化")]
     [SerializeField] private float wobbleStrength = 1.0f;    // 速さのゆらぎの大きさ（0 で一定、1 で標準、2 でかなり大きい）
@@ -75,6 +76,8 @@ public class GhostRunner : MonoBehaviour
     private static readonly string[] AnimStateNames = { "Walk", "Move", "Run" };
     private static readonly string[] AnimSpeedParams = { "walkSpeed", "moveSpeed", "runSpeed" };
     private float lastElapsed = 0f;
+    private bool online = false;        // ネット対戦の相手として使っている（SetupOnline で true）
+    private bool onlineShown = false;   // ネット対戦の相手を表示しているか
 
     void Awake()
     {
@@ -121,6 +124,42 @@ public class GhostRunner : MonoBehaviour
             Debug.Log("ゴースト対戦：相手となるねこがいません。");
         }
         Refresh(true);      // スイッチがオンで相手がいなければメッセージを出す（GhostSwitch との初期化順に依らない）
+    }
+
+    /// <summary>
+    /// ネット対戦（B）の相手として使う。ランキングは探さず、届いた装備を見た目に反映して、自分のねこの奥に立たせる。
+    /// 走らせるのは ①-2b（今は待合室で立っているだけ）。同じ相手の装備が変わったときも呼んでよい。
+    /// </summary>
+    public void SetupOnline(float totalTime, string equip, int kpm)
+    {
+        online = true;
+        timerMode = true;
+        record = null;
+        target = OnlineRace.EquipToRank(equip, kpm);
+        appearanceApplied = false;      // 装備が変わったときに出し直す
+        onlineShown = true;
+        SetMessage("");
+        Refresh(false);
+    }
+
+    /// <summary>
+    /// ネット対戦の相手を消す（相手が切れたとき・いなくなったとき）。
+    /// </summary>
+    public void HideOnline()
+    {
+        if (!online) return;
+        onlineShown = false;
+        Refresh(false);
+    }
+
+    /// <summary>
+    /// ネット対戦の相手を出し直す（切れた相手が戻ったとき）。
+    /// </summary>
+    public void ShowOnline()
+    {
+        if (!online) return;
+        onlineShown = true;
+        Refresh(false);
     }
 
     /// <summary>
@@ -310,11 +349,12 @@ public class GhostRunner : MonoBehaviour
     /// </summary>
     public float GetVisibleFinalCount()
     {
-        return IsVisible() ? record.FinalCount : -1f;
+        return (!online && IsVisible()) ? record.FinalCount : -1f;
     }
 
     private bool IsVisible()
     {
+        if (online) return onlineShown;
         return switchOn && timerMode && record != null;
     }
 
@@ -337,7 +377,7 @@ public class GhostRunner : MonoBehaviour
             SetRunAnimation(running);
             if (!finished) SetMessage("");
         }
-        else
+        else if (!online)
         {
             if (switchOn && timerMode && record == null && showMessage)
             {
@@ -521,7 +561,7 @@ public class GhostRunner : MonoBehaviour
             if (original.HasProperty("_BaseColor")) color = original.GetColor("_BaseColor");
             else if (original.HasProperty("_Color")) color = original.GetColor("_Color");
         }
-        color.a = ghostAlpha;
+        color.a = online ? onlineAlpha : ghostAlpha;
         mat.color = color;
         return mat;
     }

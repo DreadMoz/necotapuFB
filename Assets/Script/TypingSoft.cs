@@ -355,7 +355,21 @@ public class TypingSoft : MonoBehaviour
             setMessage();
             ShuffleThemes(theme.random);
 
-            if (theme.timer == -1) // ゆびモード
+            if (GameManager.isOnlineRace)   // ネット対戦（B）の待合室
+            {
+                // お題の timer に関係なく 60 秒。スペースではスタートせず、主催者のスタートを待つ（①-2b）
+                totalTime = OnlineRace.RaceTime;
+                currentTime = totalTime;
+                UpdateTimerText();
+                spaceStart = false;
+                UIH.text = "";
+                // 自分用のゴースト（A）は出さない（相手のねこは RaceStage が出す）
+                if (GhostSlider != null)
+                {
+                    GhostSlider.SetActive(false);
+                }
+            }
+            else if (theme.timer == -1) // ゆびモード
             {
                 isFingerPracticeMode = true;
                 
@@ -465,7 +479,8 @@ public class TypingSoft : MonoBehaviour
                     // 前半と後半の組み合わせは、ボーナス文の設定やゲストかどうかに関係なく行う
                     // （以前はボーナス文がオンのときだけ行っており、オフやゲストでは前半・後半が別々に出て、ひらがな・ローマ字も表示されなかった）
                     combineCentence();
-                    if ((gm.savedata.Settings[se.MailChar] != 0) && !GameManager.guestMode)
+                    // ネット対戦では全員が同じお題の並びになるよう、ボーナス文（メールアドレス）に置き換えない
+                    if ((gm.savedata.Settings[se.MailChar] != 0) && !GameManager.guestMode && !GameManager.isOnlineRace)
                     {
                         mailReplaceNo = new System.Random().Next(0, theme.themes.Length);
                         theme.themes[mailReplaceNo].hiragana = gm.savedata.Email;
@@ -478,7 +493,11 @@ public class TypingSoft : MonoBehaviour
             {
                 Debug.Log("Cannot find file!");
                 GameManager.TypingDataId = -1;
-                if (!goNextScene)
+                if (GameManager.isOnlineRace)
+                {
+                    isForceQuit = true;     // ネット対戦ならへやを出て闘技場前に戻る（Update で処理）
+                }
+                else if (!goNextScene)
                 {
                     GameManager.SceneNo = (int)scene.House;   // ワールドシーンショップ
                     if (GameManager.eventHeijo)
@@ -969,6 +988,19 @@ public class TypingSoft : MonoBehaviour
     {
         if (isForceQuit)
         {
+            if (!goNextScene && GameManager.isOnlineRace)
+            {
+                // ネット対戦：へやを出て（接続も切る）、闘技場前に戻る
+                if (OnlineRace.Instance != null)
+                {
+                    OnlineRace.Instance.Leave();
+                }
+                GameManager.isOnlineRace = false;
+                GameManager.TypingDataPath = null;
+                GameManager.SceneNo = (int)scene.Arena;
+                SceneManager.LoadScene("WorldScene");
+                goNextScene = true;
+            }
             if (!goNextScene)
             {
                 GameManager.TypingDataPath = null;

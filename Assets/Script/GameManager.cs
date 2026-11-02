@@ -20,6 +20,7 @@ public class scene
     public const int House = 3;
     public const int Night = 4;
     public const int Heijo = 5;
+    public const int Arena = 6;     // ネット対戦のあと、闘技場前に戻る
 }
 
 public class GameManager : MonoBehaviour
@@ -50,6 +51,7 @@ public class GameManager : MonoBehaviour
     public static bool eventHeijo { get; set; }
     public static bool guestMode { get; set; }
     public static bool isYubiMode = false; // ゆびモード（指練習モード）で開始するかどうか
+    public static bool isOnlineRace = false; // ネット対戦（B）でタイピング画面に入っているかどうか
 
     [SerializeField] private float kpmRatio = 0.8f;
     [SerializeField] private Setting setting;
@@ -163,7 +165,7 @@ public class GameManager : MonoBehaviour
         }
         else if (sceneName == "WorldScene")
         {
-            if ((GameManager.SceneNo != (int)scene.House) && (GameManager.SceneNo != (int)scene.Heijo))
+            if ((GameManager.SceneNo != (int)scene.House) && (GameManager.SceneNo != (int)scene.Heijo) && (GameManager.SceneNo != (int)scene.Arena))
             {
                 GameManager.SceneNo = (int)scene.World;
             }
@@ -206,8 +208,8 @@ public class GameManager : MonoBehaviour
             inventoryFilterPos = new Vector2(-inventoryRectTransform.sizeDelta.x / 2 - 40, -statusRectTransform.sizeDelta.y - inventoryRectTransform.sizeDelta.y / 2 - 20);
             inventoryFilterRectTransform.anchoredPosition = inventoryFilterPos;
 
-            // アニメーションステートが1最初のワールドの場合
-            if (SceneNo == (int)scene.World)
+            // アニメーションステートが1最初のワールドの場合（ネット対戦から闘技場前に戻ったときも同じ）
+            if (SceneNo == (int)scene.World || SceneNo == (int)scene.Arena)
             {
                 statusui.dispStatus();
                 status.SetActive(false);
@@ -270,9 +272,13 @@ public class GameManager : MonoBehaviour
         if (SceneNo == (int)scene.Title)
         {
         }
-        // シーンが1最初のワールドの場合
-        else if (SceneNo == (int)scene.World)
+        // シーンが1最初のワールドの場合（ネット対戦から闘技場前に戻ったときも同じ）
+        else if (SceneNo == (int)scene.World || SceneNo == (int)scene.Arena)
         {
+            if (SceneNo == (int)scene.Arena)
+            {
+                MistypedSentences.Clear();
+            }
             npcManager.SpawnNPCs();
             if (savedata.Equipment[eq.CatBody] != 0)
             {

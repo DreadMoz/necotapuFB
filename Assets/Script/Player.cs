@@ -40,6 +40,8 @@ public class Player : MonoBehaviour
     [SerializeField] private Setting setting;
     [SerializeField] private CollectionMedal collection;
     public Ranking rankingWindow;
+    [SerializeField] private RaceReception raceReception;   // ネット対戦の受付ウィンドウ（入口のひつじ RaceSheep で開く）
+    [SerializeField] private Transform arenaSpawn;          // ネット対戦のあとに戻る、闘技場前の位置
 
     private Animator pAnimator;
     public Camera playerCamera; // レイキャストに使用するカメラ
@@ -77,7 +79,7 @@ public class Player : MonoBehaviour
         kinoko.SetActive(false);
         inventoryFilter.SetActive(false);
 
-        if (GameManager.SceneNo == scene.World)
+        if (GameManager.SceneNo == scene.World || GameManager.SceneNo == scene.Arena)
         {
             exitHouse.SetActive(false);
             exitShop.SetActive(false);
@@ -85,6 +87,20 @@ public class Player : MonoBehaviour
             transform.rotation = Quaternion.Euler(0, 180, 0);
             resetTypingPanel();
         
+            if (GameManager.SceneNo == scene.Arena)
+            {
+                // ネット対戦のあとは闘技場前に立たせる
+                if (arenaSpawn != null)
+                {
+                    agent.Warp(arenaSpawn.position);
+                    transform.rotation = arenaSpawn.rotation;
+                }
+                else
+                {
+                    Debug.LogWarning("Player: ArenaSpawn が設定されていないため、闘技場前に移動できません。");
+                }
+            }
+
             animator.SetTrigger("Hi");    // "Hi" トリガーアニメーションを開始
             fade.StartFadeIn();
         }
@@ -144,6 +160,15 @@ public class Player : MonoBehaviour
                     practice.showDetail();          // 詳細画面表示 ステージ番号が入るから星計算の後
                 }
                 gm.saveGameData();                      // タイピング後のデータ保存ローカル＆GSS
+                GameManager.SceneNo = scene.World; // ワールドシーン状態へ
+            }
+            else if (GameManager.SceneNo == scene.Arena)
+            {
+                // ネット対戦のあと：今の House と同じく 1 回だけ保存する（途中でやめたときは保存しない）
+                if (GameManager.TypingDataPath != null)
+                {
+                    gm.saveGameData();
+                }
                 GameManager.SceneNo = scene.World; // ワールドシーン状態へ
             }
 
@@ -318,7 +343,8 @@ public class Player : MonoBehaviour
             agent.speed = speed;
         }
         // ダメージまたは"Hi"アニメーション中またはウィンドウを開いたときはプレイヤーの位置を固定
-        if (animator.GetCurrentAnimatorStateInfo(0).IsName("Damage") || animator.GetCurrentAnimatorStateInfo(0).IsName("Hi") || gm.getWindowOpen())
+        if (animator.GetCurrentAnimatorStateInfo(0).IsName("Damage") || animator.GetCurrentAnimatorStateInfo(0).IsName("Hi") || gm.getWindowOpen()
+            || (raceReception != null && raceReception.IsOpen))
         {
             agent.ResetPath(); // 目的地を解除する
             agent.velocity = Vector3.zero; // 速度を0にする
@@ -447,6 +473,18 @@ public class Player : MonoBehaviour
 
                 fadeDoor.StartFadeOut();
                 typingWindow = 1;
+            }
+        }
+        else if (col.gameObject.name == "RaceSheep")
+        {
+            // ネット対戦の入口のねこ：受付ウィンドウを開く
+            if (!gm.getWindowOpen() && raceReception != null && !raceReception.IsOpen)
+            {
+                rb.velocity = Vector3.zero; // 速度を0にする
+                rb.angularVelocity = Vector3.zero; // 角速度を0にする
+                animator.SetTrigger("Hi");
+                agent.destination = this.transform.position;
+                raceReception.Open();
             }
         }
         else if (col.gameObject.name == "ShopDoor")
