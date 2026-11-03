@@ -221,6 +221,7 @@ public class TypingSoft : MonoBehaviour
     private System.Random themeRng;             // お題の並びを決める乱数（シードから作る。null ならふだんの乱数）
 
     public TypingCourse Course => course;
+    public Transform PlayerTransform => (player != null) ? player.transform : null;   // 自分のねこ（ネット対戦で 3 匹のときに下げる）
     public bool IsRunning => isTimerRunning;
     public int CorrectCount => correctN;
     public int MistakeCount => mistakeN;
@@ -984,6 +985,8 @@ public class TypingSoft : MonoBehaviour
         if (!GameManager.isOnlineRace || !onlineWaiting) return;
         onlineWaiting = false;
         onlineCourseKpm = courseKpm;
+        // スタート後は「やめる」（途中退室の扉）を出さない。待合室ではひつじの前に戻れるよう出しておく
+        if (exitTyping != null) exitTyping.SetActive(false);
         // お題を読み直し、前半・後半の組み合わせと並び順をシードの乱数で決める（全員が同じ順番で乱数を使うので同じ並びになる）
         themeRng = new System.Random(seed);
         if (!LoadThemes(GameManager.TypingDataPath)) return;

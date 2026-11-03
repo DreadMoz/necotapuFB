@@ -359,14 +359,18 @@ function sendFinal(count, miss) {
 // ------------------------------------------------------------
 // 出る
 // ------------------------------------------------------------
-/** へやを出る。主催者ならへやを消す。disconnect が true なら DB との接続も切る。 */
+/**
+ * へやを出る。主催者ならへやを消す。disconnect が true なら DB との接続も切る。
+ * ただし主催者でも、スタート後で結果をまだ送っていない（走っている途中でやめた）ときは、
+ * 残った子どうしで最後まで走れるよう、へやを消さずに切れた印だけ付ける（へやは 2 時間後に上書き可・毎朝の掃除で消える）。
+ */
 async function leaveRoom(disconnect) {
     const r = room;
     room = null;
     if (r) {
         stopWatching(r);
         try {
-            if (r.isHost) {
+            if (r.isHost && !(r.start && !r.finalSent)) {
                 await onDisconnect(ref(db, r.path)).cancel();
                 await onDisconnect(ref(db, `${r.path}/x/${r.seat}`)).cancel();
                 await remove(ref(db, r.path));

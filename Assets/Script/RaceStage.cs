@@ -13,6 +13,9 @@ using UnityEngine.UI;
 /// - 順位：時間切れのあと、全員分の結果がそろうか 5 秒たったら結果画面に「○位 / ○匹」を出す。あとから届いたら出し直す。
 ///   結果が届いた子は、切れていても順位に入れる。結果のない子は外す。
 /// - スタート後にへやが消えた（主催者が先に戻った）ときは最後まで走り、届いている結果で順位を出す。
+/// - 相手のペースが急に落ちたら、その相手をこけさせる（GhostRunner が決め、RaceLiveTrack で位置を止める）。
+/// - 3 匹のときは、自分のねこ（と相手）を下げる（いちばん奥のねこの頭が画面の上で切れないように）。
+///   スタート前は「切れていない相手が 2 匹いるか」で下げる・戻すを決め、スタート後はそのまま。
 /// ふだんのタイピング（GameManager.isOnlineRace が false）では何もしない。
 /// </summary>
 public class RaceStage : MonoBehaviour
@@ -27,6 +30,7 @@ public class RaceStage : MonoBehaviour
     [SerializeField] private float opponentFinishWait = 5f;     // 時間切れのあと、相手の結果を待って走らせておく秒数
     [SerializeField] private TMP_Text rankText;                 // 結果画面の順位（「2位 / 3匹」）
     [SerializeField] private float rankWait = 5f;               // 自分の終了から、相手の結果を待つ最長の秒数
+    [SerializeField] private float threeCatsLowerY = 2f;        // 3 匹のときに自分のねこを下げる量（相手は自分のねこからの位置なので一緒に下がる）
 
     private readonly Dictionary<int, GhostRunner> runnerBySeat = new Dictionary<int, GhostRunner>();
     private readonly Dictionary<int, RaceLiveTrack> tracks = new Dictionary<int, RaceLiveTrack>();
@@ -43,6 +47,7 @@ public class RaceStage : MonoBehaviour
     private float myFinishedAt;             // 自分が時間切れになった時刻（Time.realtimeSinceStartup）
     private bool rankShown = false;         // 順位を出した（あとから届いた結果では出し直す）
     private bool roomClosed = false;        // スタート後にへやが消えた（もう結果は届かない）
+    private float loweredBy = 0f;           // 3 匹のために自分のねこを下げている量
 
     void Start()
     {
@@ -321,7 +326,16 @@ public class RaceStage : MonoBehaviour
     private void OnProgress(OnlineRace.SeatInfo info)
     {
         if (!raceBegun) return;
-        if (tracks.TryGetValue(info.seat, out RaceLiveTrack track)) track.AddSample(Elapsed(), info.count);
+        if (!tracks.TryGetValue(info.seat, out RaceLiveTrack track)) return;
+        float elapsed = Elapsed();
+        bool hadSample = track.SampleCount > 0;     // 最初の数（出だしの 5 秒）は比べない
+        float before = track.SampleRatio;
+        track.AddSample(elapsed, info.count);
+        if (hadSample && runnerBySeat.TryGetValue(info.seat, out GhostRunner runner)
+            && runner.TryOnlineFall(before, track.SampleRatio, out float stopTime, out float slowTime, out float slowRatio))
+        {
+            track.Hold(elapsed, stopTime, slowTime, slowRatio);
+        }
     }
 
     private void OnFinal(OnlineRace.SeatInfo info)
@@ -426,9 +440,25 @@ public class RaceStage : MonoBehaviour
         UpdateWaitText();
     }
 
+    // スタート前だけ、切れていない相手が 2 匹いれば自分のねこを下げ、そうでなければ戻す
+    private void UpdateThreeCatsHeight()
+    {
+        if (raceBegun || typingSoft == null) return;
+        Transform me = typingSoft.PlayerTransform;
+        if (me == null) return;
+        float wanted = (ActiveOpponentCount() >= 2) ? threeCatsLowerY : 0f;
+        if (Mathf.Approximately(wanted, loweredBy)) return;
+        Vector3 p = me.localPosition;
+        p.y += loweredBy - wanted;
+        me.localPosition = p;
+        loweredBy = wanted;
+        Debug.Log($"RaceStage: 自分のねこの高さを {p.y:0.0} にしました（下げた量 {loweredBy}）。");
+    }
+
     private void UpdateWaitText()
     {
         if (closing || race == null) return;
+        UpdateThreeCatsHeight();
         if (raceBegun)
         {
             SetWaitText(null);

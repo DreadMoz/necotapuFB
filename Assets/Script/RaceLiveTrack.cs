@@ -5,6 +5,7 @@ using UnityEngine;
 /// - 最後に分かった速さで進み続け、新しい数が届いたらなめらかに合わせる。
 /// - 表示の数は後ろには戻さない（届いた数が表示より少ないときは、追いつくまで止まって待つ）。
 /// - 結果が届いたら、その数に合わせて止まる。
+/// - こけたとき（Hold）は、しばらく止まり、そのあと少し遅く進んでから、予想の位置へ追いつく。
 /// 時刻はすべて「走り始めてからの秒数」。
 /// </summary>
 public class RaceLiveTrack
@@ -22,6 +23,10 @@ public class RaceLiveTrack
     private float finalCount = 0f;
     private float shown = 0f;                   // 表示している数
     private float shownRate = 0f;               // 表示の進む速さ（ならしたもの）
+    private int sampleCount = 0;                // 届いた進み具合の数
+    private float stopUntil = -1f;              // この時刻までは止まる（こけている）
+    private float slowUntil = -1f;              // この時刻までは遅く進む（起き上がって歩いている）
+    private float slowRate = 0f;                // 遅く進むときの速さの上限（1 秒あたり）
 
     /// <summary>表示用の打鍵数。</summary>
     public float Count => shown;
@@ -31,6 +36,12 @@ public class RaceLiveTrack
 
     /// <summary>結果が届き、表示がその数に追いついた。</summary>
     public bool Finished => hasFinal && shown >= finalCount - 0.5f;
+
+    /// <summary>最後に届いた数から求めた速さ ÷ その子のふだんの速さ（こけるかどうかに使う）。</summary>
+    public float SampleRatio => rate / averageRate;
+
+    /// <summary>届いた進み具合の数。</summary>
+    public int SampleCount => sampleCount;
 
     public RaceLiveTrack(int kpm, float raceTime)
     {
@@ -50,6 +61,17 @@ public class RaceLiveTrack
         }
         lastTime = time;
         lastCount = Mathf.Max(lastCount, count);
+        sampleCount++;
+    }
+
+    /// <summary>
+    /// こけた。time から stopTime 秒は止まり、そのあと slowTime 秒は slowRatio（ふだんの何倍か）の速さまでで進む。
+    /// </summary>
+    public void Hold(float time, float stopTime, float slowTime, float slowRatio)
+    {
+        stopUntil = time + Mathf.Max(0f, stopTime);
+        slowUntil = stopUntil + Mathf.Max(0f, slowTime);
+        slowRate = averageRate * Mathf.Max(0f, slowRatio);
     }
 
     /// <summary>結果（最後の数）が届いた。</summary>
@@ -78,6 +100,8 @@ public class RaceLiveTrack
         // 予想の位置へなめらかに近づく。後ろには戻さない
         float next = Mathf.Lerp(shown, target, 1f - Mathf.Exp(-FollowRate * deltaTime));
         next = Mathf.Max(shown, next);
+        if (time < stopUntil) next = shown;                                                     // こけている間は止まる
+        else if (time < slowUntil) next = Mathf.Min(next, shown + slowRate * deltaTime);        // 起き上がってしばらくは遅く進む
         float frameRate = (next - shown) / deltaTime;
         shown = next;
         shownRate = Mathf.Lerp(shownRate, frameRate, 1f - Mathf.Exp(-deltaTime / RateSmoothTime));

@@ -46,6 +46,15 @@ public class GhostRunner : MonoBehaviour
     [SerializeField] private float afterFallSlowTime = 3f;      // こけたあと、遅い速さが続く秒数
     [SerializeField] private float afterFallRecoverTime = 2f;   // 遅い速さから元に戻るまでの秒数
 
+    [Header("ネット対戦の相手がこける（5 秒ごとに届く数で、ペースが急に落ちたとき）")]
+    // 落ちた量＝前に届いたときの速さの比 − 今届いた速さの比（速さの比＝その子のふだんの速さ（Kpm）の何倍か）
+    // 止まっている秒数は Fall Durations、起き上がって歩くときの速さは After Fall Speed を使う
+    [SerializeField] private float onlineStumbleDrop = 0.3f;    // 速さの比がこれ以上落ちたら「つまずく」
+    [SerializeField] private float onlineFallDrop = 0.5f;       // これ以上落ちたら「こける」
+    [SerializeField] private float onlineHardFallDrop = 0.8f;   // これ以上落ちたら「おもいっきりこける」
+    [SerializeField] private float onlineFallInterval = 10f;    // 一度こけたら、この秒数はこけない
+    [SerializeField] private float onlineGetUpWalkTime = 1.5f;  // 起き上がってから歩く秒数（そのあと走り出す）
+
     [Header("アニメ（ゴーストの今の速さで決める）")]
     // 速さの比＝今のペース ÷ そのねこの平均ペース（Kpm）
     [SerializeField] private float walkBelowRatio = 0.85f;   // 速さの比がこれより小さいと「歩く（Walk）」
@@ -83,6 +92,9 @@ public class GhostRunner : MonoBehaviour
     private float onlineRatio = 1f;     // ネット対戦の相手の速さの比（RaceStage から受け取る）
     private float retreatOffset = 0f;   // 切れた相手が後ろへ下がった量
     private Coroutine retreatRoutine;
+    private float onlineFallUntil = -1f;    // ネット対戦の相手がこけている（この時刻まで）
+    private float onlineWalkUntil = -1f;    // ネット対戦の相手が起き上がって歩いている（この時刻まで）
+    private float onlineLastFallAt = -999f; // ネット対戦の相手が最後にこけた時刻
     // 作った半透明マテリアル → 元のマテリアル（装備が変わって作り直すとき、透明度を二重に掛けないため）
     private readonly Dictionary<Material, Material> ghostToOriginal = new Dictionary<Material, Material>();
 
@@ -145,6 +157,8 @@ public class GhostRunner : MonoBehaviour
         target = OnlineRace.EquipToRank(equip, kpm);
         appearanceApplied = false;      // 装備が変わったときに出し直す
         onlineShown = true;
+        ClearOnlineFall();
+        onlineLastFallAt = -999f;
         SetMessage("");
         Refresh(false);
     }
@@ -192,6 +206,7 @@ public class GhostRunner : MonoBehaviour
         }
         retreatOffset = 0f;
         onlineShown = true;
+        ClearOnlineFall();
         Refresh(false);
     }
 
@@ -204,7 +219,61 @@ public class GhostRunner : MonoBehaviour
         ghostCount = count;
         onlineRatio = ratio;
         if (!running || retreatRoutine != null || ghostAnimator == null || !ghostAnimator.isActiveAndEnabled) return;
+
+        // こけている間はこけるアニメのまま。起き上がったら、しばらく歩いてから走り出す
+        if (Time.time < onlineFallUntil) return;
+        if (animState == AnimFall) PlayAnimState(0, 0.25f);
+        if (Time.time < onlineWalkUntil)
+        {
+            ghostAnimator.SetFloat(AnimSpeedParams[0], Mathf.Clamp(ratio, animSpeedMin, animSpeedMax));
+            return;
+        }
         ApplyPaceAnim(ratio);
+    }
+
+    /// <summary>
+    /// ネット対戦の相手の進み具合が届いたときに呼ぶ。before・after は届く前と届いたあとの速さの比。
+    /// 速さが急に落ちていたら、こけるアニメを始めて true を返す。stopTime は止まる秒数、slowTime・slowRatio は
+    /// 起き上がってから歩く秒数とその速さ（ふだんの何倍か）。位置の止め方は RaceStage が RaceLiveTrack に伝える。
+    /// </summary>
+    public bool TryOnlineFall(float before, float after, out float stopTime, out float slowTime, out float slowRatio)
+    {
+        stopTime = 0f;
+        slowTime = 0f;
+        slowRatio = 1f;
+        if (!online || !running || finished || retreatRoutine != null || !IsVisible()) return false;
+        if (ghostAnimator == null || !ghostAnimator.isActiveAndEnabled) return false;
+        if (Time.time - onlineLastFallAt < onlineFallInterval) return false;
+
+        float drop = before - after;
+        int kind;
+        if (drop >= onlineHardFallDrop) kind = 2;
+        else if (drop >= onlineFallDrop) kind = 1;
+        else if (drop >= onlineStumbleDrop) kind = 0;
+        else return false;
+
+        kind = Mathf.Clamp(kind, 0, fallStateNames.Length - 1);
+        stopTime = (kind < fallDurations.Length) ? fallDurations[kind] : 1f;
+        slowTime = onlineGetUpWalkTime;
+        slowRatio = afterFallSpeed;
+        onlineLastFallAt = Time.time;
+        onlineFallUntil = Time.time + stopTime;
+        onlineWalkUntil = onlineFallUntil + slowTime;
+
+        ghostAnimator.SetBool("walk", false);
+        ghostAnimator.SetBool("move", false);
+        ghostAnimator.SetBool("run", false);
+        ghostAnimator.CrossFadeInFixedTime(fallStateNames[kind], 0.1f, 0);
+        animState = AnimFall;
+        animChangedAt = Time.time;
+        Debug.Log($"ネット対戦：相手が{fallStateNames[kind]}（速さの比 {before:0.00}→{after:0.00}）");
+        return true;
+    }
+
+    private void ClearOnlineFall()
+    {
+        onlineFallUntil = -1f;
+        onlineWalkUntil = -1f;
     }
 
     /// <summary>
@@ -339,7 +408,7 @@ public class GhostRunner : MonoBehaviour
         const float margin = 0.05f;
         float walkLine = walkBelowRatio + (animState == 0 ? margin : 0f);
         float runLine = runAboveRatio - (animState == 2 ? margin : 0f);
-        if (ratio < walkLine) return 0;
+        if (ratio < walkLine) return online ? 1 : 0;    // ネット対戦の相手は歩かせない（歩くのはこけたあとだけ）
         if (ratio > runLine) return 2;
         return 1;
     }

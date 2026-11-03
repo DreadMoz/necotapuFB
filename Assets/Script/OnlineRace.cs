@@ -36,6 +36,7 @@ public class OnlineRace : MonoBehaviour
     [SerializeField] private string editorFakeEquip = "3,5,0,0,203,0,0,0";  // にせの相手の装備（Equipment の 0〜7）
     [SerializeField] private int editorFakeKpm = 120;
     [SerializeField] private EditorFakeResult editorFakeResult = EditorFakeResult.Random;  // にせの相手の結果（順位の確認用）
+    [SerializeField] private bool editorFakeFalls = false;      // にせの相手のペースを 20・35・50 秒で急に落とす（こける確認用）
 
     /// <summary>エディタのにせの相手の結果の決め方。</summary>
     public enum EditorFakeResult { Random, Win, Lose, Same }
@@ -471,7 +472,13 @@ public class OnlineRace : MonoBehaviour
                 if (info.gone) continue;
                 counts.TryGetValue(info.seat, out float c);
                 // ふだんの速さ（Kpm）の 6〜13 割でゆらす。出だしの 5 秒は遅め
-                float pace = Mathf.Max(info.kpm, 10) / 60f * UnityEngine.Random.Range(0.6f, 1.3f) * (i == 1 ? 0.6f : 1f);
+                float mul = UnityEngine.Random.Range(0.6f, 1.3f);
+                if (editorFakeFalls)
+                {
+                    // こける確認用：ふだんはふつうの速さで、20 秒で少し・35 秒で大きく・50 秒でとても大きく落とす
+                    mul = (i == 4) ? 0.65f : (i == 7) ? 0.4f : (i == 10) ? 0.1f : 1f;
+                }
+                float pace = Mathf.Max(info.kpm, 10) / 60f * mul * (i == 1 ? 0.6f : 1f);
                 c += pace * 5f;
                 counts[info.seat] = c;
                 OnRaceProgress(JsonUtility.ToJson(new ProgressMsg { seat = info.seat, c = Mathf.FloorToInt(c) }));
