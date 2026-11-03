@@ -2,11 +2,15 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// タイピング画面（typingStage）のネット対戦（B）用の表示係。
-/// ①-2a では待合室だけを受け持つ：「まってね」の表示、相手のねこを奥に立たせる、切れた相手を消す、
-/// へやが消えたら闘技場前に戻る。スタート・進み具合・順位は ①-2b・①-2c で足す。
+/// - 待合室：「まってね」の表示、相手のねこを奥に立たせる、切れた相手を消す、へやが消えたら闘技場前に戻る。
+/// - スタート：主催者だけがスタートボタン（またはスペースキー）で始める。2 匹以上で押せる。
+/// - 走る：届いたシード・基準の Kpm・開始時刻を TypingSoft に渡し、相手のねこを RaceLiveTrack で補完して走らせる。
+/// - 送信：走り始めてから 5, 10, … 55 秒で進み具合、時間切れで結果を送る。
+/// 順位の表示・切れた子の扱いの仕上げは ①-2c で足す。
 /// ふだんのタイピング（GameManager.isOnlineRace が false）では何もしない。
 /// </summary>
 public class RaceStage : MonoBehaviour
@@ -14,14 +18,27 @@ public class RaceStage : MonoBehaviour
     [SerializeField] private TypingSoft typingSoft;
     [SerializeField] private GhostRunner[] opponentRunners;     // 相手のねこの表示係（3 匹対戦の相手 2 匹分）
     [SerializeField] private TMP_Text waitText;                 // 「まってね」の表示
+    [SerializeField] private Button startButton;                // 主催者のスタートボタン
     [SerializeField] private float closedReturnDelay = 3f;      // へやが消えてから闘技場前に戻るまでの秒数
+    [SerializeField] private float noticeTime = 3f;             // 「へやを つくった ひとが スタートするよ」などを出す秒数
+    [SerializeField] private float progressInterval = 5f;       // 進み具合を送る間隔（秒）
+    [SerializeField] private float opponentFinishWait = 5f;     // 時間切れのあと、相手の結果を待って走らせておく秒数
 
     private readonly Dictionary<int, GhostRunner> runnerBySeat = new Dictionary<int, GhostRunner>();
+    private readonly Dictionary<int, RaceLiveTrack> tracks = new Dictionary<int, RaceLiveTrack>();
     private OnlineRace race;
     private bool closing = false;
+    private bool startRequested = false;    // 主催者がスタートを押して、返事を待っている
+    private bool pendingBegin = false;      // スタートの知らせが届いた（次の Update で始める）
+    private bool raceBegun = false;         // スタートした（待合室は終わり）
+    private bool running = false;           // 相手のねこを走らせている
+    private float nextProgressAt;           // 次に進み具合を送る時刻（走り始めてからの秒数）
+    private string notice;                  // 一時的に出す文言
+    private float noticeUntil = -1f;
 
     void Start()
     {
+        if (startButton != null) startButton.gameObject.SetActive(false);
         if (!GameManager.isOnlineRace)
         {
             SetWaitText(null);
@@ -39,6 +56,18 @@ public class RaceStage : MonoBehaviour
         race.SeatGone += OnSeatGone;
         race.SeatBack += OnSeatBack;
         race.Closed += OnClosed;
+        race.Error += OnError;
+        race.RaceStarted += OnRaceStarted;
+        race.Progress += OnProgress;
+        race.Final += OnFinal;
+        if (typingSoft != null)
+        {
+            typingSoft.OnlineWaitingSpace += OnWaitingSpace;
+            typingSoft.OnlineCountdownStarted += OnCountdownStarted;
+            typingSoft.OnlineRunStarted += OnRunStarted;
+            typingSoft.OnlineRunFinished += OnRunFinished;
+        }
+        if (startButton != null) startButton.onClick.AddListener(PressStart);
 
         // シーン移動中に届いていた相手を出す
         foreach (var info in race.Seats)
@@ -51,17 +80,201 @@ public class RaceStage : MonoBehaviour
             OnClosed(race.ClosedReason);
             return;
         }
+        // シーン移動中にスタートしていた（TypingSoft の Start が終わってから始めるため、Update で処理する）
+        if (race.Started) pendingBegin = true;
         UpdateWaitText();
     }
 
     void OnDestroy()
     {
-        if (race == null) return;
-        race.SeatChanged -= OnSeatChanged;
-        race.SeatGone -= OnSeatGone;
-        race.SeatBack -= OnSeatBack;
-        race.Closed -= OnClosed;
+        if (race != null)
+        {
+            race.SeatChanged -= OnSeatChanged;
+            race.SeatGone -= OnSeatGone;
+            race.SeatBack -= OnSeatBack;
+            race.Closed -= OnClosed;
+            race.Error -= OnError;
+            race.RaceStarted -= OnRaceStarted;
+            race.Progress -= OnProgress;
+            race.Final -= OnFinal;
+        }
+        if (typingSoft != null)
+        {
+            typingSoft.OnlineWaitingSpace -= OnWaitingSpace;
+            typingSoft.OnlineCountdownStarted -= OnCountdownStarted;
+            typingSoft.OnlineRunStarted -= OnRunStarted;
+            typingSoft.OnlineRunFinished -= OnRunFinished;
+        }
     }
+
+    void Update()
+    {
+        if (race == null) return;
+
+        if (pendingBegin)
+        {
+            pendingBegin = false;
+            BeginRace();
+        }
+
+        if (noticeUntil > 0f && Time.time >= noticeUntil)
+        {
+            noticeUntil = -1f;
+            notice = null;
+            UpdateWaitText();
+        }
+
+        if (running) UpdateRunning();
+    }
+
+    // ============================================================
+    // 待合室・スタート
+    // ============================================================
+
+    // スタートボタン（主催者だけ表示）
+    private void PressStart()
+    {
+        if (race == null || !race.IsHost || startRequested || raceBegun || closing) return;
+        if (ActiveOpponentCount() < 1)
+        {
+            ShowNotice(RaceMessages.Get("notenough"));
+            return;
+        }
+        startRequested = true;
+        UpdateWaitText();
+        race.StartRace();
+    }
+
+    // 待合室でスペースキー：主催者ならスタート、参加者には「へやを つくった ひとが スタートするよ」
+    private void OnWaitingSpace()
+    {
+        if (race == null || raceBegun || closing) return;
+        if (race.IsHost)
+        {
+            PressStart();
+        }
+        else
+        {
+            ShowNotice(RaceMessages.Get("nothost"));
+        }
+    }
+
+    private void OnError(string code)
+    {
+        // スタートを押したあとのエラー（あいてが いない・つながらない など）。もう一度押せるようにする
+        if (raceBegun || closing) return;
+        startRequested = false;
+        ShowNotice(RaceMessages.Get(code));
+    }
+
+    private void OnRaceStarted()
+    {
+        pendingBegin = true;
+    }
+
+    private void BeginRace()
+    {
+        if (raceBegun || closing) return;
+        raceBegun = true;
+        startRequested = false;
+        notice = null;
+        noticeUntil = -1f;
+        UpdateWaitText();
+
+        // 相手ごとに補完係を作る
+        tracks.Clear();
+        foreach (var info in race.Seats)
+        {
+            if (runnerBySeat.ContainsKey(info.seat))
+            {
+                tracks[info.seat] = new RaceLiveTrack(info.kpm, OnlineRace.RaceTime);
+            }
+        }
+        Debug.Log($"RaceStage: スタート（シード={race.StartSeed}、コースの基準Kpm={race.StartKpm}、相手={tracks.Count}匹）");
+        if (typingSoft != null) typingSoft.BeginOnlineRace(race.StartSeed, race.StartKpm, race.StartAt);
+    }
+
+    private void OnCountdownStarted()
+    {
+        foreach (var r in runnerBySeat.Values) r.OnCountdownStart();     // 相手も少し遅れて構える
+    }
+
+    private void OnRunStarted()
+    {
+        TypingCourse course = (typingSoft != null) ? typingSoft.Course : null;
+        foreach (var r in runnerBySeat.Values)
+        {
+            r.SetCourse(course);
+            r.StartRace();
+        }
+        running = true;
+        // 遅れて走り始めたときは、もう過ぎた回は送らない
+        nextProgressAt = (Mathf.Floor(Mathf.Max(0f, Elapsed()) / progressInterval) + 1f) * progressInterval;
+    }
+
+    private void OnRunFinished()
+    {
+        if (race == null || typingSoft == null) return;
+        Debug.Log($"RaceStage: 結果を送ります（{typingSoft.CorrectCount}文字、ミス{typingSoft.MistakeCount}）");
+        race.SendFinal(typingSoft.CorrectCount, typingSoft.MistakeCount);
+    }
+
+    // ============================================================
+    // 走っている間
+    // ============================================================
+
+    // 走り始めてからの秒数（全員そろった開始時刻から数える）
+    private float Elapsed()
+    {
+        return Time.realtimeSinceStartup - race.StartAt;
+    }
+
+    private void UpdateRunning()
+    {
+        float elapsed = Elapsed();
+
+        // 進み具合を送る（5, 10, … 55 秒）
+        if (typingSoft != null && typingSoft.IsRunning
+            && nextProgressAt < OnlineRace.RaceTime && elapsed >= nextProgressAt)
+        {
+            race.SendProgress(typingSoft.CorrectCount);
+            nextProgressAt += progressInterval;
+        }
+
+        // 相手のねこを走らせる
+        bool allDone = true;
+        foreach (var pair in runnerBySeat)
+        {
+            if (!tracks.TryGetValue(pair.Key, out RaceLiveTrack track)) continue;
+            track.Update(elapsed, Time.deltaTime);
+            pair.Value.UpdateOnline(track.Count, track.PaceRatio);
+            if (track.Finished || elapsed >= OnlineRace.RaceTime + opponentFinishWait)
+            {
+                pair.Value.FinishOnline();
+            }
+            else
+            {
+                allDone = false;
+            }
+        }
+        if (allDone && elapsed >= OnlineRace.RaceTime) running = false;
+    }
+
+    private void OnProgress(OnlineRace.SeatInfo info)
+    {
+        if (!raceBegun) return;
+        if (tracks.TryGetValue(info.seat, out RaceLiveTrack track)) track.AddSample(Elapsed(), info.count);
+    }
+
+    private void OnFinal(OnlineRace.SeatInfo info)
+    {
+        if (!raceBegun) return;
+        if (tracks.TryGetValue(info.seat, out RaceLiveTrack track)) track.SetFinal(info.finalCount);
+    }
+
+    // ============================================================
+    // 相手の出入り
+    // ============================================================
 
     private void OnSeatChanged(OnlineRace.SeatInfo info)
     {
@@ -78,6 +291,7 @@ public class RaceStage : MonoBehaviour
 
     private void OnSeatGone(OnlineRace.SeatInfo info)
     {
+        // 走っている間は後ろへ下がって消える（GhostRunner が行う）
         if (runnerBySeat.TryGetValue(info.seat, out GhostRunner runner)) runner.HideOnline();
         UpdateWaitText();
     }
@@ -90,8 +304,15 @@ public class RaceStage : MonoBehaviour
 
     private void OnClosed(string reason)
     {
+        if (raceBegun)
+        {
+            // スタートのあとは、へやが消えても（主催者が先に戻った など）そのまま続ける。結果も今のまま出す
+            Debug.Log($"RaceStage: スタート後にへやが消えました（{reason}）。そのまま続けます。");
+            return;
+        }
         if (closing) return;
         closing = true;
+        if (startButton != null) startButton.gameObject.SetActive(false);
         SetWaitText(RaceMessages.Get("closed"));
         StartCoroutine(ReturnAfterDelay());
     }
@@ -118,11 +339,51 @@ public class RaceStage : MonoBehaviour
         return null;
     }
 
+    // 切れていない相手の数
+    private int ActiveOpponentCount()
+    {
+        int n = 0;
+        foreach (var info in race.Seats)
+        {
+            if (!info.gone && runnerBySeat.ContainsKey(info.seat)) n++;
+        }
+        return n;
+    }
+
+    // ============================================================
+    // 表示
+    // ============================================================
+
+    private void ShowNotice(string text)
+    {
+        notice = text;
+        noticeUntil = Time.time + noticeTime;
+        UpdateWaitText();
+    }
+
     private void UpdateWaitText()
     {
         if (closing || race == null) return;
-        string text = $"あいことば {race.Code}\n{RaceMessages.Waiting}";
-        SetWaitText(text);
+        if (raceBegun)
+        {
+            SetWaitText(null);
+            if (startButton != null) startButton.gameObject.SetActive(false);
+            return;
+        }
+
+        bool canStart = ActiveOpponentCount() >= 1;
+        string line;
+        if (!string.IsNullOrEmpty(notice)) line = notice;
+        else if (startRequested) line = RaceMessages.Starting;
+        else if (race.IsHost) line = canStart ? RaceMessages.PressStart : RaceMessages.WaitFriend;
+        else line = RaceMessages.Waiting;
+        SetWaitText($"あいことば {race.Code}\n{line}");
+
+        if (startButton != null)
+        {
+            startButton.gameObject.SetActive(race.IsHost);
+            startButton.interactable = canStart && !startRequested;
+        }
     }
 
     private void SetWaitText(string text)

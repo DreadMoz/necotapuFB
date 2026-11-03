@@ -73,9 +73,9 @@ public class OnlineRace : MonoBehaviour
     public event Action<SeatInfo> SeatChanged;  // 相手が入った・装備が変わった
     public event Action<SeatInfo> SeatGone;     // 相手が切れた
     public event Action<SeatInfo> SeatBack;     // 相手が戻った
-    public event Action RaceStarted;            // スタート（①-2b で使う）
-    public event Action<SeatInfo> Progress;     // 相手の進み具合（①-2b で使う）
-    public event Action<SeatInfo> Final;        // 相手の結果（①-2c で使う）
+    public event Action RaceStarted;            // スタート
+    public event Action<SeatInfo> Progress;     // 相手の進み具合
+    public event Action<SeatInfo> Final;        // 相手の結果
     public event Action<string> Closed;         // へやが消えた
     public event Action Left;                   // 出る処理が終わった
 
@@ -139,15 +139,18 @@ public class OnlineRace : MonoBehaviour
 #endif
     }
 
-    /// <summary>スタートする（主催者だけ。①-2b で使う）。</summary>
+    /// <summary>スタートする（主催者だけ）。結果は RaceStarted か Error で届く。</summary>
     public void StartRace()
     {
+        Debug.Log("OnlineRace: スタートします。");
 #if UNITY_WEBGL && !UNITY_EDITOR
         RaceStartJslib();
+#else
+        StartCoroutine(EditorStart());
 #endif
     }
 
-    /// <summary>進み具合を送る（①-2b で使う）。</summary>
+    /// <summary>進み具合を送る。</summary>
     public void SendProgress(int count)
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -155,7 +158,7 @@ public class OnlineRace : MonoBehaviour
 #endif
     }
 
-    /// <summary>結果を送る（①-2c で使う）。</summary>
+    /// <summary>結果を送る。</summary>
     public void SendFinal(int count, int miss)
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -423,6 +426,71 @@ public class OnlineRace : MonoBehaviour
             OnRaceSeat(JsonUtility.ToJson(new SeatMsg { seat = 1, e = editorFakeEquip, k = editorFakeKpm }));
         }
         OnRaceJoined(JsonUtility.ToJson(new RoomMsg { code = code, seat = 2, odai = odai, host = false }));
+    }
+
+    // 主催者のスタート（netrace.js の startRace と同じ確かめ方）
+    private IEnumerator EditorStart()
+    {
+        if (!InRoom || !IsHost) { OnRaceError("nothost"); yield break; }
+        if (Started) yield break;
+        int k = MyKpm();
+        int active = 0;
+        foreach (var info in seats.Values)
+        {
+            if (info.gone) continue;
+            active++;
+            k = Mathf.Max(k, info.kpm);
+        }
+        if (active < 1) { OnRaceError("notenough"); yield break; }
+        yield return new WaitForSecondsRealtime(0.2f);
+        EditorFakeStartNow(k);
+    }
+
+    private void EditorFakeStartNow(int k)
+    {
+        int seed = UnityEngine.Random.Range(0, int.MaxValue);
+        OnRaceStart(JsonUtility.ToJson(new StartMsg { seed = seed, k = k, startInMs = 5000 }));
+        StartCoroutine(EditorFakeRun());
+    }
+
+    // にせの相手が走る：5 秒ごとに適当な数を送り、60 秒で結果を送る
+    private IEnumerator EditorFakeRun()
+    {
+        var counts = new Dictionary<int, float>();
+        for (int i = 1; i <= 11; i++)
+        {
+            float at = StartAt + i * 5f;
+            while (Time.realtimeSinceStartup < at) yield return null;
+            if (!InRoom) yield break;
+            foreach (var info in new List<SeatInfo>(seats.Values))
+            {
+                if (info.gone) continue;
+                counts.TryGetValue(info.seat, out float c);
+                // ふだんの速さ（Kpm）の 6〜13 割でゆらす。出だしの 5 秒は遅め
+                float pace = Mathf.Max(info.kpm, 10) / 60f * UnityEngine.Random.Range(0.6f, 1.3f) * (i == 1 ? 0.6f : 1f);
+                c += pace * 5f;
+                counts[info.seat] = c;
+                OnRaceProgress(JsonUtility.ToJson(new ProgressMsg { seat = info.seat, c = Mathf.FloorToInt(c) }));
+            }
+        }
+        while (Time.realtimeSinceStartup < StartAt + RaceTime + 0.5f) yield return null;
+        if (!InRoom) yield break;
+        foreach (var info in new List<SeatInfo>(seats.Values))
+        {
+            if (info.gone) continue;
+            counts.TryGetValue(info.seat, out float c);
+            c += Mathf.Max(info.kpm, 10) / 60f * 5f;
+            OnRaceFinal(JsonUtility.ToJson(new FinalMsg { seat = info.seat, c = Mathf.FloorToInt(c), x = UnityEngine.Random.Range(0, 10) }));
+        }
+    }
+
+    [ContextMenu("にせの主催者がスタートする（へやに はいったとき）")]
+    private void EditorFakeHostStart()
+    {
+        if (!InRoom || IsHost || Started) return;
+        int k = MyKpm();
+        foreach (var info in seats.Values) k = Mathf.Max(k, info.kpm);
+        EditorFakeStartNow(k);
     }
 
     [ContextMenu("にせの相手：もう 1 匹入る（席 3）")]

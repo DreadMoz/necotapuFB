@@ -26,6 +26,8 @@ public class GhostRunner : MonoBehaviour
     [SerializeField] private float sideOffset = 0f;         // いつも左右にずらす量（+で右）
     [SerializeField] private float noGhostMessageTime = 3f; // 「まだ いないよ」を表示する秒数
     [SerializeField] private float onlineAlpha = 0.85f;     // ネット対戦の相手の不透明度（ゴーストより不透明に）
+    [SerializeField] private float retreatSpeed = 4f;       // ネット対戦で切れた相手が後ろへ下がる速さ（1 秒あたり）
+    [SerializeField] private float retreatTime = 1.2f;      // 切れた相手が後ろへ下がってから消えるまでの秒数
 
     [Header("ゴーストの速さの変化")]
     [SerializeField] private float wobbleStrength = 1.0f;    // 速さのゆらぎの大きさ（0 で一定、1 で標準、2 でかなり大きい）
@@ -78,6 +80,9 @@ public class GhostRunner : MonoBehaviour
     private float lastElapsed = 0f;
     private bool online = false;        // ネット対戦の相手として使っている（SetupOnline で true）
     private bool onlineShown = false;   // ネット対戦の相手を表示しているか
+    private float onlineRatio = 1f;     // ネット対戦の相手の速さの比（RaceStage から受け取る）
+    private float retreatOffset = 0f;   // 切れた相手が後ろへ下がった量
+    private Coroutine retreatRoutine;
 
     void Awake()
     {
@@ -128,7 +133,7 @@ public class GhostRunner : MonoBehaviour
 
     /// <summary>
     /// ネット対戦（B）の相手として使う。ランキングは探さず、届いた装備を見た目に反映して、自分のねこの奥に立たせる。
-    /// 走らせるのは ①-2b（今は待合室で立っているだけ）。同じ相手の装備が変わったときも呼んでよい。
+    /// 走らせるのは RaceStage（UpdateOnline）。同じ相手の装備が変わったときも呼んでよい。
     /// </summary>
     public void SetupOnline(float totalTime, string equip, int kpm)
     {
@@ -143,11 +148,31 @@ public class GhostRunner : MonoBehaviour
     }
 
     /// <summary>
-    /// ネット対戦の相手を消す（相手が切れたとき・いなくなったとき）。
+    /// ネット対戦の相手を消す（相手が切れたとき・いなくなったとき）。走っている間は後ろへ下がってから消える。
     /// </summary>
     public void HideOnline()
     {
-        if (!online) return;
+        if (!online || !onlineShown) return;
+        if (running && ghostCat != null && ghostCat.activeSelf)
+        {
+            if (retreatRoutine == null) retreatRoutine = StartCoroutine(RetreatAndHide());
+            return;
+        }
+        onlineShown = false;
+        Refresh(false);
+    }
+
+    private IEnumerator RetreatAndHide()
+    {
+        PlayAnimState(0, 0.25f);    // 歩きながら後ろへ下がる
+        float end = Time.time + retreatTime;
+        while (Time.time < end)
+        {
+            retreatOffset -= retreatSpeed * Time.deltaTime;
+            yield return null;
+        }
+        retreatRoutine = null;
+        retreatOffset = 0f;
         onlineShown = false;
         Refresh(false);
     }
@@ -158,8 +183,37 @@ public class GhostRunner : MonoBehaviour
     public void ShowOnline()
     {
         if (!online) return;
+        if (retreatRoutine != null)
+        {
+            StopCoroutine(retreatRoutine);
+            retreatRoutine = null;
+        }
+        retreatOffset = 0f;
         onlineShown = true;
         Refresh(false);
+    }
+
+    /// <summary>
+    /// ネット対戦の相手の進み具合を毎フレーム渡す。count は表示用の打鍵数、ratio は「今の速さ ÷ その子の平均（Kpm）」。
+    /// </summary>
+    public void UpdateOnline(float count, float ratio)
+    {
+        if (!online) return;
+        ghostCount = count;
+        onlineRatio = ratio;
+        if (!running || retreatRoutine != null || ghostAnimator == null || !ghostAnimator.isActiveAndEnabled) return;
+        ApplyPaceAnim(ratio);
+    }
+
+    /// <summary>
+    /// ネット対戦の相手が走り終えたときに呼ぶ（終わりのしぐさをする）。
+    /// </summary>
+    public void FinishOnline()
+    {
+        if (!online || !running) return;
+        running = false;
+        finished = true;
+        if (retreatRoutine == null) SetRunAnimation(false);
     }
 
     /// <summary>
@@ -247,7 +301,12 @@ public class GhostRunner : MonoBehaviour
             PlayAnimState(0, 0.25f);
         }
 
-        float ratio = GetPaceRatio();
+        ApplyPaceAnim(GetPaceRatio());
+    }
+
+    // 速さの比に合わせて、歩く／走る／全力 とアニメの速さを決める
+    private void ApplyPaceAnim(float ratio)
+    {
         int wanted = ChooseAnimState(ratio);
         if (wanted != animState && Time.time - animChangedAt >= animHoldTime)
         {
@@ -262,6 +321,7 @@ public class GhostRunner : MonoBehaviour
     // 今のペース（前後 1 秒の打鍵数）÷ そのねこの平均ペース
     private float GetPaceRatio()
     {
+        if (online) return onlineRatio;
         if (record == null || record.totalTime <= 0f || record.FinalCount <= 0) return 1f;
         float t0 = Mathf.Max(0f, lastElapsed - 0.5f);
         float t1 = Mathf.Min(record.totalTime, lastElapsed + 0.5f);
@@ -410,6 +470,7 @@ public class GhostRunner : MonoBehaviour
         {
             basePos.x = course.XAt(ghostCount);
         }
+        basePos.x += retreatOffset;     // 切れた相手は後ろへ下がる
 
         // カメラから見て自分のねこの奥へずらす
         Vector3 away = Vector3.forward;

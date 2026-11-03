@@ -31,8 +31,11 @@ public static class RaceMessages
     }
 
     public const string Connecting = "つないでいるよ…";
-    public const string ChooseMode = "へやを つくる？ へやに はいる？";
-    public const string InputCodeCreate = "あいことばを きめてね（すうじ 4つ）。おだいも えらんでね";
+    public const string ChooseMode = "メ〜メ〜 ともだちとあそぶ へやをつくる？ ともだちのつくった へやにはいる？";
+    public const string InputCodeCreate = "へやにはいる あいことばを きめてね（すうじ 4つ）。タイピングの おだいもえらんでね";
     public const string InputCodeJoin = "ともだちの あいことばを いれてね（すうじ 4つ）";
     public const string Waiting = "まってね";
+    public const string WaitFriend = "ともだちを まってね";
+    public const string PressStart = "スタートを おしてね（スペースキーでも はじまるよ）";
+    public const string Starting = "はじまるよ！";
 }

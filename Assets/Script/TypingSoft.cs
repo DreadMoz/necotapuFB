@@ -210,6 +210,21 @@ public class TypingSoft : MonoBehaviour
     [SerializeField] private GameObject GhostSlider;        // ゴースト表示スイッチ
     [SerializeField] private GhostRunner ghostRunner;       // ゴーストの表示係（未設定なら何もしない）
 
+    // ---- ネット対戦（B）。GameManager.isOnlineRace のときだけ使う ----
+    public event Action OnlineWaitingSpace;     // 待合室でスペースキーが押された（主催者ならスタート）
+    public event Action OnlineCountdownStarted; // カウントダウンが始まった
+    public event Action OnlineRunStarted;       // 走り始めた（コースができた）
+    public event Action OnlineRunFinished;      // 時間切れ（結果を送る）
+    private bool onlineWaiting = false;         // 待合室（スタート前）
+    private float onlineStartAt = -1f;          // 全員がそろって走り始める時刻（Time.realtimeSinceStartup）
+    private int onlineCourseKpm = 0;            // コースの基準（参加者の最大 Kpm）
+    private System.Random themeRng;             // お題の並びを決める乱数（シードから作る。null ならふだんの乱数）
+
+    public TypingCourse Course => course;
+    public bool IsRunning => isTimerRunning;
+    public int CorrectCount => correctN;
+    public int MistakeCount => mistakeN;
+
 
     // 結果画面
     [SerializeField] private GameObject resultWindow;
@@ -357,11 +372,13 @@ public class TypingSoft : MonoBehaviour
 
             if (GameManager.isOnlineRace)   // ネット対戦（B）の待合室
             {
-                // お題の timer に関係なく 60 秒。スペースではスタートせず、主催者のスタートを待つ（①-2b）
+                // お題の timer に関係なく 60 秒。スペースではスタートせず、主催者のスタートを待つ
+                // （お題の並びはスタート時に届くシードで決め直す：BeginOnlineRace）
                 totalTime = OnlineRace.RaceTime;
                 currentTime = totalTime;
                 UpdateTimerText();
                 spaceStart = false;
+                onlineWaiting = true;
                 UIH.text = "";
                 // 自分用のゴースト（A）は出さない（相手のねこは RaceStage が出す）
                 if (GhostSlider != null)
@@ -535,7 +552,7 @@ public class TypingSoft : MonoBehaviour
         // リストの要素をシャッフル
         for (int i = numbers.Count - 1; i > 0; i--)
         {
-            int j = new System.Random().Next(0, i + 1);
+            int j = (themeRng ?? new System.Random()).Next(0, i + 1);   // ネット対戦ではシードの乱数で全員同じにする
             int temp = numbers[i];
             numbers[i] = numbers[j];
             numbers[j] = temp;
@@ -574,14 +591,15 @@ public class TypingSoft : MonoBehaviour
             for (int i = 0; i < firstData; i++)             // 前半部分をシャッフル
             {
                 Theme temp = shuffledThemes[i];
-                int randomIndex = UnityEngine.Random.Range(i, firstData-1);
+                // ネット対戦ではシードの乱数で全員同じ並びにする（範囲はふだんと同じ）
+                int randomIndex = (themeRng != null) ? themeRng.Next(i, firstData-1) : UnityEngine.Random.Range(i, firstData-1);
                 shuffledThemes[i] = shuffledThemes[randomIndex];
                 shuffledThemes[randomIndex] = temp;
             }
             for (int i = firstData; i < shuffledThemes.Count; i++)  // 後半部分をシャッフル
             {
                 Theme temp = shuffledThemes[i];
-                int randomIndex = UnityEngine.Random.Range(i, shuffledThemes.Count);
+                int randomIndex = (themeRng != null) ? themeRng.Next(i, shuffledThemes.Count) : UnityEngine.Random.Range(i, shuffledThemes.Count);
                 shuffledThemes[i] = shuffledThemes[randomIndex];
                 shuffledThemes[randomIndex] = temp;
             }
@@ -920,7 +938,13 @@ public class TypingSoft : MonoBehaviour
         }
 
         float expectedKeys = (ghostRunner != null) ? ghostRunner.GetVisibleFinalCount() : -1f;
-        if (expectedKeys <= 0f)
+        if (GameManager.isOnlineRace)
+        {
+            // ネット対戦：参加者の最大 Kpm を基準にして、全員同じコースにする
+            int kpm = (onlineCourseKpm > 0) ? onlineCourseKpm : courseDefaultKpm;
+            expectedKeys = kpm * totalTime / 60f;
+        }
+        else if (expectedKeys <= 0f)
         {
             int kpm = gm.savedata.Status[st.Kpm];
             if (kpm <= 0) kpm = courseDefaultKpm;
@@ -938,14 +962,7 @@ public class TypingSoft : MonoBehaviour
     /// </summary>
     private IEnumerator CountDown()
     {
-        animator.SetTrigger("kamae");
-        if (ghostRunner != null)
-        {
-            ghostRunner.OnCountdownStart();     // ゴーストは少し遅れて構える
-        }
-        // キーカラークリア
-        AssistKeyboardObj.SetAllKeyColorWhite();
-        player.transform.rotation *= Quaternion.Euler(0, -60, 0);
+        PrepareCountDown();
         var count = 3;
         while (count > 0)
         {
@@ -955,7 +972,74 @@ public class TypingSoft : MonoBehaviour
             count--;
         }
         UICountDown.text = "";
+        BeginRun();
+    }
 
+    /// <summary>
+    /// ネット対戦のスタート。主催者のスタートで届いたシードでお題を並べ直し、全員そろった時刻にカウントダウンする。
+    /// startAt は走り始める時刻（Time.realtimeSinceStartup）。courseKpm はコースの基準（参加者の最大 Kpm）。
+    /// </summary>
+    public void BeginOnlineRace(int seed, int courseKpm, float startAt)
+    {
+        if (!GameManager.isOnlineRace || !onlineWaiting) return;
+        onlineWaiting = false;
+        onlineCourseKpm = courseKpm;
+        // お題を読み直し、前半・後半の組み合わせと並び順をシードの乱数で決める（全員が同じ順番で乱数を使うので同じ並びになる）
+        themeRng = new System.Random(seed);
+        if (!LoadThemes(GameManager.TypingDataPath)) return;
+        setMessage();
+        ShuffleThemes(theme.random);
+        currentThemeIndex = 0;
+        StartCoroutine(CountDownOnline(startAt));
+    }
+
+    // 走り始める時刻に合わせて 3・2・1 を出す（スタートの知らせが遅れて届いたときは、残りの数から出す）
+    private IEnumerator CountDownOnline(float startAt)
+    {
+        while (Time.realtimeSinceStartup < startAt - 3f)
+        {
+            yield return null;
+        }
+        PrepareCountDown();
+        OnlineCountdownStarted?.Invoke();
+        int shown = 0;
+        while (true)
+        {
+            float remain = startAt - Time.realtimeSinceStartup;
+            if (remain <= 0f) break;
+            int count = Mathf.CeilToInt(remain);
+            if (count != shown)
+            {
+                shown = count;
+                typingVoice.sayCountDown();
+                UICountDown.text = count.ToString();
+            }
+            yield return null;
+        }
+        UICountDown.text = "";
+        // 残り時間は走り始めた時刻から数える（遅れて始まっても、全員と同じ時刻に終わる）
+        onlineStartAt = startAt;
+        currentTime = Mathf.Clamp(totalTime - (Time.realtimeSinceStartup - onlineStartAt), 0f, totalTime);
+        BeginRun();
+        OnlineRunStarted?.Invoke();
+    }
+
+    // カウントダウンの始めの演出（構える）
+    private void PrepareCountDown()
+    {
+        animator.SetTrigger("kamae");
+        if (ghostRunner != null)
+        {
+            ghostRunner.OnCountdownStart();     // ゴーストは少し遅れて構える
+        }
+        // キーカラークリア
+        AssistKeyboardObj.SetAllKeyColorWhite();
+        player.transform.rotation *= Quaternion.Euler(0, -60, 0);
+    }
+
+    // カウントダウンが終わったら走り始める
+    private void BeginRun()
+    {
         // 次の文章
         StartCoroutine(ChangeSentence());
         isTimerRunning = true;
@@ -988,18 +1072,9 @@ public class TypingSoft : MonoBehaviour
     {
         if (isForceQuit)
         {
-            if (!goNextScene && GameManager.isOnlineRace)
+            if (GameManager.isOnlineRace)
             {
-                // ネット対戦：へやを出て（接続も切る）、闘技場前に戻る
-                if (OnlineRace.Instance != null)
-                {
-                    OnlineRace.Instance.Leave();
-                }
-                GameManager.isOnlineRace = false;
-                GameManager.TypingDataPath = null;
-                GameManager.SceneNo = (int)scene.Arena;
-                SceneManager.LoadScene("WorldScene");
-                goNextScene = true;
+                ReturnToArena(false);   // ネット対戦：途中でやめたときは保存しない
             }
             if (!goNextScene)
             {
@@ -1032,7 +1107,15 @@ public class TypingSoft : MonoBehaviour
             player.transform.LookAt(targetCam.transform);   // カメラを向く
             player.transform.rotation *= Quaternion.Euler(0, -60, 0);
 
-            currentTime -= Time.deltaTime;
+            if (onlineStartAt >= 0f)
+            {
+                // ネット対戦：全員が同じ時刻に終わるよう、走り始めた時刻からの実時間で数える
+                currentTime = totalTime - (Time.realtimeSinceStartup - onlineStartAt);
+            }
+            else
+            {
+                currentTime -= Time.deltaTime;
+            }
             if (ghostRunner != null)
             {
                 ghostRunner.UpdateRace(Mathf.Min(totalTime - currentTime, totalTime), correctN);
@@ -1047,6 +1130,7 @@ public class TypingSoft : MonoBehaviour
                 {
                     ghostRunner.FinishRace(correctN);
                 }
+                OnlineRunFinished?.Invoke();    // ネット対戦：結果を送る
                 Fukidashi.SetActive(false);
                 // Fukidashiが非表示になったら、次のお題があれば再表示する
                 if (UINext != null && currentThemeIndex < shuffledThemes.Count)
@@ -1424,6 +1508,11 @@ public class TypingSoft : MonoBehaviour
     /// <returns>処理が行われたら true</returns>
     private bool ProcessSpaceKey()
     {
+        if (onlineWaiting)  // ネット対戦の待合室（主催者ならスタート。RaceStage が受ける）
+        {
+            OnlineWaitingSpace?.Invoke();
+            return true;
+        }
         if (spaceStart)     // スペースでスタート状態のとき
         {
             AssistKeyboardObj.pushKeyAction(" ");
@@ -1451,6 +1540,11 @@ public class TypingSoft : MonoBehaviour
             if (!goNextScene)
             {
                 gm.savedata.Status[st.Gold] = totalSeeker;      // 所持シーカー
+                if (GameManager.isOnlineRace)
+                {
+                    ReturnToArena(true);    // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
+                    return true;
+                }
                 GameManager.SceneNo = (int)scene.House;         // ワールドシーンショップ前
                 if (GameManager.guestMode)
                 {
@@ -1504,6 +1598,11 @@ public class TypingSoft : MonoBehaviour
         // スペースキーの特別処理
         if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Space)
         {
+            if (onlineWaiting)  // ネット対戦の待合室（主催者ならスタート。RaceStage が受ける）
+            {
+                OnlineWaitingSpace?.Invoke();
+                return;
+            }
             if (spaceStart)     // スペースでスタート状態のとき
             {
                 AssistKeyboardObj.pushKeyAction(" ");
@@ -1530,6 +1629,11 @@ public class TypingSoft : MonoBehaviour
                 if (!goNextScene)
                 {
                     gm.savedata.Status[st.Gold] = totalSeeker;      // 所持シーカー
+                    if (GameManager.isOnlineRace)
+                    {
+                        ReturnToArena(true);    // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
+                        return;
+                    }
                     GameManager.SceneNo = (int)scene.House;         // ワールドシーンショップ前
                     if (GameManager.guestMode)
                     {
@@ -2084,6 +2188,27 @@ public class TypingSoft : MonoBehaviour
     {
         GameManager.isYubiMode = false; // 強制終了時にもフラグを下ろす
         isForceQuit = true;
+    }
+
+    /// <summary>
+    /// ネット対戦：へやを出て（接続も切る）、闘技場前に戻る。
+    /// keepResult が false（途中でやめた）ときは TypingDataPath を消し、ワールドで保存しない。
+    /// </summary>
+    private void ReturnToArena(bool keepResult)
+    {
+        if (goNextScene) return;
+        if (OnlineRace.Instance != null)
+        {
+            OnlineRace.Instance.Leave();
+        }
+        GameManager.isOnlineRace = false;
+        if (!keepResult)
+        {
+            GameManager.TypingDataPath = null;
+        }
+        GameManager.SceneNo = (int)scene.Arena;
+        SceneManager.LoadScene("WorldScene");
+        goNextScene = true;
     }
 
     // 指練習モードかどうか
