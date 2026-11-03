@@ -83,6 +83,8 @@ public class GhostRunner : MonoBehaviour
     private float onlineRatio = 1f;     // ネット対戦の相手の速さの比（RaceStage から受け取る）
     private float retreatOffset = 0f;   // 切れた相手が後ろへ下がった量
     private Coroutine retreatRoutine;
+    // 作った半透明マテリアル → 元のマテリアル（装備が変わって作り直すとき、透明度を二重に掛けないため）
+    private readonly Dictionary<Material, Material> ghostToOriginal = new Dictionary<Material, Material>();
 
     void Awake()
     {
@@ -591,7 +593,10 @@ public class GhostRunner : MonoBehaviour
             Material[] replaced = new Material[originals.Length];
             for (int i = 0; i < originals.Length; i++)
             {
-                replaced[i] = CreateGhostMaterial(originals[i]);
+                Material original = originals[i];
+                if (original != null && ghostToOriginal.TryGetValue(original, out Material first)) original = first;
+                replaced[i] = CreateGhostMaterial(original);
+                if (replaced[i] != null) ghostToOriginal[replaced[i]] = original;
             }
             rend.materials = replaced;
             rend.shadowCastingMode = ShadowCastingMode.Off;
@@ -599,11 +604,20 @@ public class GhostRunner : MonoBehaviour
         }
     }
 
-    // 半透明用マテリアルを複製し、元のマテリアルのテクスチャと色を写す
+    // 半透明用マテリアルを複製し、元のマテリアルのテクスチャと色を写す。
+    // 透明度は「元の透明度 × ghostAlpha（ネット対戦の相手は onlineAlpha）」にする。
+    // 描く順と深度：
+    // - もともと不透明だった部品は、半透明でも深度を書く（帽子で隠れる頭や耳が手前に出ないように）。
+    // - もともと透けていた部品（メガネのレンズなど）は深度を書かず、不透明だった部品よりあとに描く（奥の目が消えないように）。
+    private const int OpaquePartQueue = 3000;
+    private const int TransparentPartQueue = 3001;
+    private const int TransparentQueueLine = 2500;  // 元の renderQueue がこれ以上なら、もともと透けている部品とみなす
+
     private Material CreateGhostMaterial(Material original)
     {
         Material mat = new Material(ghostMaterial);
         Color color = Color.white;
+        bool originallyTransparent = (original != null && original.renderQueue >= TransparentQueueLine);
         if (original != null)
         {
             Texture tex = null;
@@ -622,8 +636,20 @@ public class GhostRunner : MonoBehaviour
             if (original.HasProperty("_BaseColor")) color = original.GetColor("_BaseColor");
             else if (original.HasProperty("_Color")) color = original.GetColor("_Color");
         }
-        color.a = online ? onlineAlpha : ghostAlpha;
+        if (color.a < 1f) originallyTransparent = true;
+        color.a *= online ? onlineAlpha : ghostAlpha;
         mat.color = color;
+
+        if (originallyTransparent)
+        {
+            if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
+            mat.renderQueue = TransparentPartQueue;
+        }
+        else
+        {
+            if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 1);
+            mat.renderQueue = OpaquePartQueue;
+        }
         return mat;
     }
 

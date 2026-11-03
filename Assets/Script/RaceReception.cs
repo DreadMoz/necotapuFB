@@ -10,6 +10,7 @@ using UnityEngine.UI;
 /// 「へやを つくる／はいる」→ あいことば（数字 4 桁）とお題（つくるときだけ）→ けってい
 /// → 接続・へや作成/入室がすんだら、お題を設定してタイピング画面（待合室）へ移る。
 /// あいことばは画面の 0〜9・けす ボタンのほか、キーボードの数字キーでも入れられる。
+/// 説明・エラーの文は、吹き出し（SpeechBubble）でひつじの頭の上にも出す。
 /// </summary>
 public class RaceReception : MonoBehaviour
 {
@@ -26,7 +27,9 @@ public class RaceReception : MonoBehaviour
     [SerializeField] private Button odaiButtonPrefab;       // お題のボタンのひな形（子に Text か TMP_Text）
     [SerializeField] private Button okButton;               // けってい
     [SerializeField] private Button backButton;             // もどる
-    [SerializeField] private TMP_Text messageText;          // 説明・エラーの表示
+    [SerializeField] private TMP_Text messageText;          // 説明・エラーの表示（使わないなら空でよい）
+    [SerializeField] private SpeechBubble bubble;           // 説明・エラーを出す吹き出し
+    [SerializeField] private Transform speaker;             // 吹き出しを出す相手（ひつじ RaceSheep）
     [SerializeField] private Color odaiNormalColor = Color.white;
     [SerializeField] private Color odaiSelectedColor = new Color(1f, 0.85f, 0.4f);
 
@@ -105,6 +108,7 @@ public class RaceReception : MonoBehaviour
     {
         SetState(State.Closed);
         if (window != null) window.SetActive(false);
+        if (bubble != null) bubble.Hide();
         // 受付だけで出るときは、つないでいたら切る（対戦モードを出たらすぐ切る）
         OnlineRace race = OnlineRace.Instance;
         if (race != null && race.IsConnected && !leavingForClose)
@@ -319,6 +323,11 @@ public class RaceReception : MonoBehaviour
     private void SetMessage(string text)
     {
         if (messageText != null) messageText.text = text;
+        if (bubble != null)
+        {
+            if (state != State.Closed && speaker != null) bubble.Show(speaker, text);
+            else bubble.Hide();
+        }
     }
 
     // お題の一覧を作る（TextCustom/0fileList.json の順。最初に 1 回だけ）

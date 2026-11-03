@@ -485,6 +485,8 @@ public class Player : MonoBehaviour
                 animator.SetTrigger("Hi");
                 agent.destination = this.transform.position;
                 raceReception.Open();
+                RaceSheep sheep = col.gameObject.GetComponent<RaceSheep>();
+                if (sheep != null) sheep.Talk(transform);     // ひつじがこちらを向いてジャンプする
             }
         }
         else if (col.gameObject.name == "ShopDoor")

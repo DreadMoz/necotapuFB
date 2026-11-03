@@ -10,7 +10,9 @@ using UnityEngine.UI;
 /// - スタート：主催者だけがスタートボタン（またはスペースキー）で始める。2 匹以上で押せる。
 /// - 走る：届いたシード・基準の Kpm・開始時刻を TypingSoft に渡し、相手のねこを RaceLiveTrack で補完して走らせる。
 /// - 送信：走り始めてから 5, 10, … 55 秒で進み具合、時間切れで結果を送る。
-/// 順位の表示・切れた子の扱いの仕上げは ①-2c で足す。
+/// - 順位：時間切れのあと、全員分の結果がそろうか 5 秒たったら結果画面に「○位 / ○匹」を出す。あとから届いたら出し直す。
+///   結果が届いた子は、切れていても順位に入れる。結果のない子は外す。
+/// - スタート後にへやが消えた（主催者が先に戻った）ときは最後まで走り、届いている結果で順位を出す。
 /// ふだんのタイピング（GameManager.isOnlineRace が false）では何もしない。
 /// </summary>
 public class RaceStage : MonoBehaviour
@@ -23,6 +25,8 @@ public class RaceStage : MonoBehaviour
     [SerializeField] private float noticeTime = 3f;             // 「へやを つくった ひとが スタートするよ」などを出す秒数
     [SerializeField] private float progressInterval = 5f;       // 進み具合を送る間隔（秒）
     [SerializeField] private float opponentFinishWait = 5f;     // 時間切れのあと、相手の結果を待って走らせておく秒数
+    [SerializeField] private TMP_Text rankText;                 // 結果画面の順位（「2位 / 3匹」）
+    [SerializeField] private float rankWait = 5f;               // 自分の終了から、相手の結果を待つ最長の秒数
 
     private readonly Dictionary<int, GhostRunner> runnerBySeat = new Dictionary<int, GhostRunner>();
     private readonly Dictionary<int, RaceLiveTrack> tracks = new Dictionary<int, RaceLiveTrack>();
@@ -35,10 +39,15 @@ public class RaceStage : MonoBehaviour
     private float nextProgressAt;           // 次に進み具合を送る時刻（走り始めてからの秒数）
     private string notice;                  // 一時的に出す文言
     private float noticeUntil = -1f;
+    private bool myFinished = false;        // 自分が時間切れになった（順位を待っている・出した）
+    private float myFinishedAt;             // 自分が時間切れになった時刻（Time.realtimeSinceStartup）
+    private bool rankShown = false;         // 順位を出した（あとから届いた結果では出し直す）
+    private bool roomClosed = false;        // スタート後にへやが消えた（もう結果は届かない）
 
     void Start()
     {
         if (startButton != null) startButton.gameObject.SetActive(false);
+        SetRankText(null);
         if (!GameManager.isOnlineRace)
         {
             SetWaitText(null);
@@ -125,6 +134,12 @@ public class RaceStage : MonoBehaviour
         }
 
         if (running) UpdateRunning();
+
+        if (myFinished && !rankShown
+            && (roomClosed || AllResultsIn() || Time.realtimeSinceStartup - myFinishedAt >= rankWait))
+        {
+            ShowRank();
+        }
     }
 
     // ============================================================
@@ -217,6 +232,49 @@ public class RaceStage : MonoBehaviour
         if (race == null || typingSoft == null) return;
         Debug.Log($"RaceStage: 結果を送ります（{typingSoft.CorrectCount}文字、ミス{typingSoft.MistakeCount}）");
         race.SendFinal(typingSoft.CorrectCount, typingSoft.MistakeCount);
+        myFinished = true;
+        myFinishedAt = Time.realtimeSinceStartup;
+        SetRankText(RaceMessages.ResultWaiting);
+    }
+
+    // ============================================================
+    // 順位
+    // ============================================================
+
+    // 切れていない相手の結果が、全員分届いた
+    private bool AllResultsIn()
+    {
+        foreach (var info in race.Seats)
+        {
+            if (!info.gone && !info.hasFinal) return false;
+        }
+        return true;
+    }
+
+    // 結果の届いた子（自分を含む）で順位を決めて出す。
+    // 正しく打った数が多い順 → 同じならミスが少ない順 → それも同じなら同じ順位。
+    private void ShowRank()
+    {
+        rankShown = true;
+        int myCount = typingSoft != null ? typingSoft.CorrectCount : 0;
+        int myMiss = typingSoft != null ? typingSoft.MistakeCount : 0;
+        int total = 1;
+        int better = 0;
+        foreach (var info in race.Seats)
+        {
+            if (!info.hasFinal) continue;
+            total++;
+            if (info.finalCount > myCount || (info.finalCount == myCount && info.finalMiss < myMiss)) better++;
+        }
+        if (total <= 1)
+        {
+            SetRankText(RaceMessages.NoOpponentResult);
+            Debug.Log("RaceStage: 相手の結果が届かなかったため、順位は出しません。");
+            return;
+        }
+        int rank = better + 1;
+        SetRankText(RaceMessages.Rank(rank, total));
+        Debug.Log($"RaceStage: 順位 {rank}/{total}（{myCount}文字、ミス{myMiss}）");
     }
 
     // ============================================================
@@ -270,6 +328,7 @@ public class RaceStage : MonoBehaviour
     {
         if (!raceBegun) return;
         if (tracks.TryGetValue(info.seat, out RaceLiveTrack track)) track.SetFinal(info.finalCount);
+        if (rankShown) ShowRank();     // 順位を出したあとに届いたら出し直す
     }
 
     // ============================================================
@@ -306,8 +365,14 @@ public class RaceStage : MonoBehaviour
     {
         if (raceBegun)
         {
-            // スタートのあとは、へやが消えても（主催者が先に戻った など）そのまま続ける。結果も今のまま出す
+            // スタートのあとは、へやが消えても（主催者が先に戻った など）そのまま最後まで走り、結果画面も出す。
+            // もう数は届かないので、結果の届いていない相手は後ろへ下がって消える。順位は届いている結果で出す
             Debug.Log($"RaceStage: スタート後にへやが消えました（{reason}）。そのまま続けます。");
+            roomClosed = true;
+            foreach (var info in race.Seats)
+            {
+                if (!info.hasFinal && runnerBySeat.TryGetValue(info.seat, out GhostRunner runner)) runner.HideOnline();
+            }
             return;
         }
         if (closing) return;
@@ -384,6 +449,13 @@ public class RaceStage : MonoBehaviour
             startButton.gameObject.SetActive(race.IsHost);
             startButton.interactable = canStart && !startRequested;
         }
+    }
+
+    private void SetRankText(string text)
+    {
+        if (rankText == null) return;
+        rankText.gameObject.SetActive(!string.IsNullOrEmpty(text));
+        rankText.text = text ?? "";
     }
 
     private void SetWaitText(string text)

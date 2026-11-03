@@ -35,6 +35,10 @@ public class OnlineRace : MonoBehaviour
     [SerializeField] private float editorFakeDelay = 2f;        // にせの相手が入ってくるまでの秒数
     [SerializeField] private string editorFakeEquip = "3,5,0,0,203,0,0,0";  // にせの相手の装備（Equipment の 0〜7）
     [SerializeField] private int editorFakeKpm = 120;
+    [SerializeField] private EditorFakeResult editorFakeResult = EditorFakeResult.Random;  // にせの相手の結果（順位の確認用）
+
+    /// <summary>エディタのにせの相手の結果の決め方。</summary>
+    public enum EditorFakeResult { Random, Win, Lose, Same }
 
     /// <summary>相手 1 匹の情報。</summary>
     public class SeatInfo
@@ -475,12 +479,24 @@ public class OnlineRace : MonoBehaviour
         }
         while (Time.realtimeSinceStartup < StartAt + RaceTime + 0.5f) yield return null;
         if (!InRoom) yield break;
+        // 自分の結果をもとに、勝つ・負ける・同じ数 を決める（Random はこれまでどおり）
+        TypingSoft ts = FindObjectOfType<TypingSoft>();
+        int myCount = (ts != null) ? ts.CorrectCount : 0;
+        int myMiss = (ts != null) ? ts.MistakeCount : 0;
         foreach (var info in new List<SeatInfo>(seats.Values))
         {
             if (info.gone) continue;
             counts.TryGetValue(info.seat, out float c);
             c += Mathf.Max(info.kpm, 10) / 60f * 5f;
-            OnRaceFinal(JsonUtility.ToJson(new FinalMsg { seat = info.seat, c = Mathf.FloorToInt(c), x = UnityEngine.Random.Range(0, 10) }));
+            int fc = Mathf.FloorToInt(c);
+            int fx = UnityEngine.Random.Range(0, 10);
+            switch (editorFakeResult)
+            {
+                case EditorFakeResult.Win: fc = myCount + 10; break;
+                case EditorFakeResult.Lose: fc = Mathf.Max(0, myCount - 10); break;
+                case EditorFakeResult.Same: fc = myCount; fx = myMiss; break;
+            }
+            OnRaceFinal(JsonUtility.ToJson(new FinalMsg { seat = info.seat, c = fc, x = fx }));
         }
     }
 
