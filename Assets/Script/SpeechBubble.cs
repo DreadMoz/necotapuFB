@@ -24,6 +24,7 @@ public class SpeechBubble : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float tailTipRatio = 0.5f; // しっぽの先の位置（吹き出しのはばに対する割合。0＝左はし、0.5＝まん中、1＝右はし）。この点を頭に合わせる
     [SerializeField] private float bobAmplitude = 0f;               // 上下にゆれる大きさ（UI の単位。0 でゆれない）
     [SerializeField] private float bobSpeed = 2f;                   // 上下にゆれる速さ
+    [SerializeField, Range(0f, 1f)] private float backgroundAlpha = 1f; // 背景（吹き出しの画像）の濃さ。1＝そのまま、小さいほど半透明。文字には効かない
 
     private RectTransform rect;
     private RectTransform parentRect;
@@ -31,6 +32,8 @@ public class SpeechBubble : MonoBehaviour
     private Transform target;
     private Renderer[] targetRenderers;
     private Graphic[] graphics;
+    private Image background;           // 吹き出しの背景（このオブジェクト自身の Image）
+    private float backgroundBaseAlpha = 1f;
     private bool onScreen = true;
 
     /// <summary>出しているか。</summary>
@@ -51,6 +54,8 @@ public class SpeechBubble : MonoBehaviour
         canvas = GetComponentInParent<Canvas>();
         if (label == null) label = GetComponentInChildren<TMP_Text>(true);
         graphics = GetComponentsInChildren<Graphic>(true);
+        background = GetComponent<Image>();
+        if (background != null) backgroundBaseAlpha = background.color.a;
         if (label != null)
         {
             // 文は吹き出しいっぱいに広げ、余白としっぽのぶんだけ内側に置く
@@ -121,6 +126,7 @@ public class SpeechBubble : MonoBehaviour
         Camera cam = (worldCamera != null) ? worldCamera : Camera.main;
         if (cam == null || parentRect == null) return;
 
+        ApplyBackgroundAlpha();
         Vector3 head = HeadPosition() + Vector3.up * headMargin;
         Vector3 screen = cam.WorldToScreenPoint(head);
         SetOnScreen(screen.z > 0f);     // カメラのうしろにいるときは出さない
@@ -133,6 +139,19 @@ public class SpeechBubble : MonoBehaviour
             rect.pivot = new Vector2(Mathf.Clamp01(tailTipRatio), 0f);     // しっぽの先を頭に合わせる（Play 中に値を変えてもすぐ効くよう、毎フレーム）
             rect.anchoredPosition = Vector2.zero;   // 親の基準点に合わせてから、位置を決める
             rect.localPosition = new Vector3(local.x + screenOffset.x, local.y + screenOffset.y + bob, 0f);
+        }
+    }
+
+    // 背景の Image にだけ濃さを反映する（Play 中に値を変えてもすぐ効くよう、毎フレーム）
+    private void ApplyBackgroundAlpha()
+    {
+        if (background == null) return;
+        Color c = background.color;
+        float a = backgroundBaseAlpha * backgroundAlpha;
+        if (!Mathf.Approximately(c.a, a))
+        {
+            c.a = a;
+            background.color = c;
         }
     }
 

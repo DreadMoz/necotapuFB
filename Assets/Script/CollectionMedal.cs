@@ -3,6 +3,7 @@ using UnityEngine;
 public class CollectionMedal : MonoBehaviour
 {
     private bool isWindowShown = false;
+    public bool IsWindowShown => isWindowShown;   // コレクションウィンドウを開いているか（NpcTalk が参照）
 
     [SerializeField]
     private GameManager gm;

@@ -7,6 +7,7 @@ using TMPro;
 public class Setting : MonoBehaviour
 {
     private bool isWindowShown = false;
+    public bool IsWindowShown => isWindowShown;   // 設定ウィンドウを開いているか（NpcTalk が参照）
 
     [SerializeField]
     private GameManager gm;

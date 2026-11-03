@@ -88,6 +88,14 @@ public class NpcManager : MonoBehaviour
 
     public void SpawnNPCs()
     {
+#if UNITY_EDITOR
+        // エディタではランキングが空のことが多いので、NPC の確認用に仮のねこを出す（ビルドには入らない）
+        if (gm.savedata.ExRankings == null || gm.savedata.ExRankings.Count == 0 || (gm.savedata.ExRankings.Count == 1 && gm.savedata.ExRankings[0].Uid == gm.savedata.Uid))
+        {
+            SpawnEditorTestNPCs();
+            return;
+        }
+#endif
         Debug.Log("SpawnNPCs: ランキング数"+gm.savedata.ExRankings.Count);
         Debug.Log($"SpawnNPCs: gm.savedata.ExRankings == null : { (gm.savedata.ExRankings == null).ToString() }");
         if (gm.savedata.ExRankings == null || gm.savedata.ExRankings.Count == 0 || (gm.savedata.ExRankings.Count == 1 && gm.savedata.ExRankings[0].Uid == gm.savedata.Uid))
@@ -145,6 +153,29 @@ public class NpcManager : MonoBehaviour
     }
 
     // デバッグやUIから呼び出すためのメソッド
+#if UNITY_EDITOR
+    // エディタ確認用の仮のねこ。SaveData のランキングには書き込まない
+    private void SpawnEditorTestNPCs()
+    {
+        foreach (Transform child in transform)
+        {
+            Destroy(child.gameObject);
+        }
+        int count = Mathf.Min(numberOfNPCs, spawnPoints.Length);
+        for (int i = 0; i < count; i++)
+        {
+            Quaternion randomRotation = Quaternion.Euler(0, Random.Range(110, 220), 0);
+            GameObject npcInstance = Instantiate(npcPrefab, spawnPoints[i].position, randomRotation, transform);
+            ChibiCat chibiCatScript = npcInstance.GetComponentInChildren<ChibiCat>();
+            if (chibiCatScript != null)
+            {
+                chibiCatScript.setName("テスト" + (i + 1));
+            }
+        }
+        Debug.Log($"SpawnNPCs: エディタ確認用の仮のねこを {count} 匹出しました。");
+    }
+#endif
+
     public void UpdateNPCCount(int newCount)
     {
         if ((newCount < 0) || (10 < newCount))

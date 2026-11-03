@@ -51,6 +51,8 @@ public class Player : MonoBehaviour
     private NavMeshAgent agent;
     private float speed = 8f;
     private int typingWindow = 0;
+    public bool IsDoorTransition => typingWindow != 0 || shopWindow != 0 || heijoWindow != 0;   // ドアでタイピング・ショップなどへ移る途中か（NpcTalk が参照）
+    public bool IsGoingToTyping => typingWindow == 1;   // タイピングへ移る途中か（NpcTalk が参照）
     private int shopWindow = 0;
     private int heijoWindow = 0;
     private int keepOutCount = 0;
