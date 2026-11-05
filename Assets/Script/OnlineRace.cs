@@ -46,6 +46,7 @@ public class OnlineRace : MonoBehaviour
     [SerializeField] private int editorRaceRank = 3;            // にせの順位（0 なら 1〜15 からランダム）
     [SerializeField] private int editorRaceTotal = 38;          // にせの人数
     [SerializeField] private float editorRaceRankDelay = 3f;    // 時間切れから順位が届くまでの秒数（15 より大きくすると「順位なし」の確認）
+    [SerializeField] private int editorRaceKpm = 150;           // エディタで走るときのコースの基準の Kpm（0 なら SaveData の値）
     [SerializeField] private int editorRaceEntrants = 3;        // 主催者のとき、入ってくるにせの子どもの数
 
     /// <summary>エディタのにせの相手の結果の決め方。</summary>
@@ -215,6 +216,9 @@ public class OnlineRace : MonoBehaviour
         Debug.Log($"OnlineRace: へやに入ります（あいことば={code}）。");
         ResetRoom();    // 席の知らせは入室の知らせより先に届くことがあるので、ここで前のへやの情報を消す
         RaceCourseKpm = MyKpm();
+#if UNITY_EDITOR
+        if (editorRaceKpm > 0) RaceCourseKpm = editorRaceKpm;
+#endif
 #if UNITY_WEBGL && !UNITY_EDITOR
         RaceJoinRoomJslib(code, MyEquip(), MyKpm());
 #else

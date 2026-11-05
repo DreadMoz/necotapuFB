@@ -36,6 +36,7 @@ public class RaceStage : MonoBehaviour
     [SerializeField] private TMP_Text rankText;                 // 結果画面の順位（「2位 / 3匹」）
     [SerializeField] private float rankWait = 5f;               // 自分の終了から、相手の結果を待つ最長の秒数
     [SerializeField] private float threeCatsLowerY = 2f;        // 3 匹のときに自分のねこを下げる量（相手は自分のねこからの位置なので一緒に下がる）
+    [SerializeField] private float raceLowerY = 2f;             // レース：子どもの自分のねこを下げる量（奥を走るダミーのねこが画面の上で切れないように）
     [SerializeField] private float raceRankWait = 15f;          // レース：時間切れから順位を待つ最長の秒数
     [SerializeField] private int raceRankShowMax = 10;          // レース：順位を出すのは この位まで
 
@@ -581,10 +582,13 @@ public class RaceStage : MonoBehaviour
     private void UpdateThreeCatsHeight()
     {
         if (raceBegun || typingSoft == null) return;
-        Transform me = typingSoft.PlayerTransform;
-        if (me == null) return;
-        float wanted = (ActiveOpponentCount() >= 2) ? threeCatsLowerY : 0f;
-        if (Mathf.Approximately(wanted, loweredBy)) return;
+        SetLowered((ActiveOpponentCount() >= 2) ? threeCatsLowerY : 0f);
+    }
+
+    private void SetLowered(float wanted)
+    {
+        Transform me = (typingSoft != null) ? typingSoft.PlayerTransform : null;
+        if (me == null || Mathf.Approximately(wanted, loweredBy)) return;
         Vector3 p = me.localPosition;
         p.y += loweredBy - wanted;
         me.localPosition = p;
@@ -657,6 +661,7 @@ public class RaceStage : MonoBehaviour
             SetWaitText(null);
             return;
         }
+        SetLowered(raceLowerY);     // 待合室のうちに下げる（画面を読み直すと元の高さに戻るので、毎回ここで決める）
         string wait;
         if (!string.IsNullOrEmpty(notice)) wait = notice;
         else if (race.HostAway) wait = RaceMessages.WaitTeacher;

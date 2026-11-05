@@ -604,8 +604,9 @@ public class GhostRunner : MonoBehaviour
     /// エディタ専用のテスト用ランキングを作る。
     /// SaveData（ScriptableObject）の ExRankings には書き込まない（Play 中の変更がアセットに残るのを防ぐため）。
     /// 自分のほかに、自分より速いねこ 3 匹・遅いねこ 2 匹を入れる。体はダミーと同じ 201〜208 の範囲で変える。
+    /// レースのダミーのねこ（RaceDummyCats）からも使う。
     /// </summary>
-    private List<ExRank> CreateEditorTestRankings(string myUid, int myKpm)
+    public static List<ExRank> CreateEditorTestRankings(string myUid, int myKpm)
     {
         int baseKpm = (myKpm > 0) ? myKpm : 60;
         int[] offsets = { 45, 30, 15, -15, -30 };
@@ -684,7 +685,13 @@ public class GhostRunner : MonoBehaviour
 
     private Material CreateGhostMaterial(Material original)
     {
-        Material mat = new Material(ghostMaterial);
+        return BuildGhostMaterial(ghostMaterial, original, online ? onlineAlpha : ghostAlpha);
+    }
+
+    /// <summary>半透明用マテリアルを作る（レースのダミーのねこ RaceDummyCats からも使う）。</summary>
+    public static Material BuildGhostMaterial(Material template, Material original, float alpha)
+    {
+        Material mat = new Material(template);
         Color color = Color.white;
         bool originallyTransparent = (original != null && original.renderQueue >= TransparentQueueLine);
         if (original != null)
@@ -706,7 +713,7 @@ public class GhostRunner : MonoBehaviour
             else if (original.HasProperty("_Color")) color = original.GetColor("_Color");
         }
         if (color.a < 1f) originallyTransparent = true;
-        color.a *= online ? onlineAlpha : ghostAlpha;
+        color.a *= alpha;
         mat.color = color;
 
         if (originallyTransparent)
