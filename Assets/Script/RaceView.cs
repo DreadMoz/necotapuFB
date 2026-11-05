@@ -610,6 +610,7 @@ public class RaceView : MonoBehaviour
         {
             if (c.finished) SetEnd(c);
             else StartRun(c);
+            if (fromBehind && !c.finished) PlayAnim(c, AnimRun, 0.25f);     // 後ろから全力で追いつく
         }
         else if (phase == Phase.Running && alerted)
         {
@@ -634,7 +635,7 @@ public class RaceView : MonoBehaviour
     {
         c.retreating = true;
         c.retreatUntil = Time.time + retreatTime;
-        PlayAnim(c, AnimWalk, 0.25f);
+        PlayAnim(c, AnimRun, 0.25f);
     }
 
     // 下がっている途中で上位に戻った：下がった分を、後ろから追いつく分に置き換える
@@ -644,7 +645,7 @@ public class RaceView : MonoBehaviour
         c.appearOffset = c.retreatOffset;
         c.retreatOffset = 0f;
         if (c.finished) SetEnd(c);
-        else StartRun(c);
+        else PlayAnim(c, AnimRun, 0.25f);
     }
 
     private void UpdateMoves()
@@ -846,6 +847,7 @@ public class RaceView : MonoBehaviour
         if (c.animator == null || !c.animator.isActiveAndEnabled) return;
         // こけている間はこけるアニメのまま。起き上がったら、しばらく歩いてから走り出す
         if (Time.time < c.fallUntil) return;
+        if (c.appearOffset < 0f) return;    // 後ろから追いつく間は全力のまま
         float ratio = c.track.PaceRatio;
         if (c.animState == AnimFall) PlayAnim(c, AnimWalk, 0.25f);
         if (Time.time < c.walkUntil)

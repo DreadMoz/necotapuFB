@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
@@ -449,6 +450,24 @@ public class GameManager : MonoBehaviour
                     cameraMove = 3;                 // カメラは寄り
                 }
             }
+            // インベントリ・ランキングの表示中に、ウィンドウやボタンのない場所をクリックしたら閉じる
+            else if (count == 0 && IsOutsideClick())
+            {
+                count = windowOpenCount;
+                setting.sayWindowClose();
+                if (inventory.activeSelf)
+                {
+                    inventoryOpen = -1;         // インベントリ引っ込める
+                    checkInventory();
+                    rankingOpen = 0;            // ランキングなんもなし
+                }
+                else
+                {
+                    inventoryOpen = 0;          // インベントリなんもなし
+                    rankingOpen = -1;           // ランキング引っ込める
+                }
+                cameraMove = 2;                 // カメラは引き
+            }
 
             if (count > 0)
             {
@@ -648,6 +667,18 @@ public class GameManager : MonoBehaviour
         {
             return 1;       // 星0こ
         }
+    }
+
+    // ウィンドウの外をクリックしたか（UI の上と、正面を向かせる自分のねこのクリックは除く）
+    private bool IsOutsideClick()
+    {
+        if (!Input.GetMouseButtonDown(0) || dragging) return false;
+        if (!inventory.activeSelf && !ranking.activeSelf) return false;
+        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return false;
+        Camera cam = Camera.main;
+        if (cam != null && Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition), out RaycastHit hit, 100f)
+            && hit.collider.GetComponent<Player>() != null) return false;
+        return true;
     }
 
     public int getCameraMove()

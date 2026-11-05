@@ -349,6 +349,7 @@ public class TypingSoft : MonoBehaviour
         UITimer = transform.Find("DataPanel/Timer").GetComponent<Text>();
         AssistKeyboardObj = GameObject.Find("AssistKeyboard").GetComponent<AssistKeyboardJIS>();
         AssistKeyboardObj.SetFingerPracticeMode(isFingerPracticeMode);
+        AssistKeyboardObj.SetHandKpm(gm.savedata.Status[st.Kpm]);    // 手の動きの速さを Kpm に合わせる
 
         setDiaDisp(gm.savedata.Settings[se.GachaCnt]);
         

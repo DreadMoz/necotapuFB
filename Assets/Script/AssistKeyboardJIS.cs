@@ -12,6 +12,10 @@ public class AssistKeyboardJIS : MonoBehaviour
     private GameObject lHand;        // Lハンドオブジェクト
     [SerializeField]
     private GameObject rHand;        // Rハンドオブジェクト
+    [SerializeField] private float handSpeedMin = 1f;       // 手の動きの速さ（Kpm が 0 のとき）
+    [SerializeField] private float handSpeedMax = 2.5f;     // 手の動きの速さ（Hand Speed Full Kpm 以上のとき）
+    [SerializeField] private int handSpeedFullKpm = 300;    // 手の動きが最大になる Kpm
+    private float handSpeed = 1f;    // 今の手の動きの速さ
     private Animator rightHandAnim;  // rightHandのアニメーター
     private Animator leftHandAnim;   // leftHandのアニメーター
 
@@ -520,6 +524,19 @@ public class AssistKeyboardJIS : MonoBehaviour
     /// <summary>
     /// モード変更：指練習モード設定
     /// </summary>
+    /// <summary>手が動く速さを Kpm に合わせる（TypingSoft が開始時に呼ぶ）。</summary>
+    public void SetHandKpm(int kpm)
+    {
+        handSpeed = Mathf.Lerp(handSpeedMin, handSpeedMax, Mathf.Clamp01((float)kpm / Mathf.Max(1, handSpeedFullKpm)));
+        ApplyHandSpeed();
+    }
+
+    private void ApplyHandSpeed()
+    {
+        if (rightHandAnim != null) rightHandAnim.speed = handSpeed;
+        if (leftHandAnim != null) leftHandAnim.speed = handSpeed;
+    }
+
     public void SetFingerPracticeMode(bool isPractice)
     {
         _isFingerPracticeMode = isPractice;
@@ -688,6 +705,7 @@ public class AssistKeyboardJIS : MonoBehaviour
     {
         rightHandAnim = rHand.GetComponent<Animator>(); // rightHandのアニメーターを取得
         leftHandAnim = lHand.GetComponent<Animator>(); // leftHandのアニメーターを取得
+        ApplyHandSpeed();
 
         GetAllKeys(ConfigScript.InputMode, ConfigScript.InputArray);
         SetAllKeyColorWhite();

@@ -61,14 +61,15 @@ public static class RaceMessages
     public const string ViewPressAgain = "つぎの レースは「もういちど」を おしてね";
     public const string ViewWaitResult = "はしっているよ。けっかを まってね…";
 
-    /// <summary>観戦画面の上の行（例「あいことば 1234　さんか 38ひき　3かいめ　ゴール 5 / 38ひき　のこり 42びょう」）。</summary>
+    /// <summary>観戦画面の上の行（例「あいことば 1234　さんか 38ひき」改行「3かいめ　ゴール 5 / 38匹　のこり 42びょう」）。</summary>
     public static string ViewHeader(string code, int entrants, int round, int goals, int runners, int restSeconds)
     {
-        string line = $"あいことば {code}　さんか {entrants}ひき";
-        if (round > 0) line += $"　{round}かいめ";
-        if (runners > 0) line += $"　ゴール {goals} / {runners}ひき";
-        if (restSeconds >= 0) line += $"　のこり {restSeconds}びょう";
-        return line;
+        string second = "";
+        if (round > 0) second += $"{round}かいめ";
+        if (runners > 0) second += $"　ゴール {goals} / {runners}匹";
+        if (restSeconds >= 0) second += $"　のこり {restSeconds}びょう";
+        string first = $"あいことば {code}　さんか {entrants}ひき";
+        return string.IsNullOrEmpty(second) ? first : first + "\n" + second.TrimStart('　');
     }
 
     /// <summary>観戦画面のカウントダウン（例「スタートまで 8」）。</summary>
@@ -83,10 +84,10 @@ public static class RaceMessages
         return $"{rank}位\n{count}たぷたぷ";
     }
 
-    /// <summary>観戦画面の 3D のねこの数（例「3Dの ねこ 20ひき」）。</summary>
+    /// <summary>観戦画面の 3D のねこの数（例「表示ねこ 20匹」）。</summary>
     public static string ViewShowCount(int n)
     {
-        return $"3Dの ねこ {n}ひき";
+        return $"表示ねこ {n}匹";
     }
 
     /// <summary>前の回との差（例「さっきより +12たぷたぷ」）。</summary>

@@ -103,7 +103,8 @@ public class Player : MonoBehaviour
                 }
             }
 
-            animator.SetTrigger("Hi");    // "Hi" トリガーアニメーションを開始
+            // 闘技場前に戻ったときは、タイピング練習場やショップから出たときと同じくおじぎをする
+            animator.SetTrigger((GameManager.SceneNo == scene.Arena) ? "Bow" : "Hi");
             fade.StartFadeIn();
         }
         else if (GameManager.SceneNo == scene.House)
