@@ -217,7 +217,9 @@ public class TypingSoft : MonoBehaviour
     public event Action OnlineRunFinished;      // 時間切れ（結果を送る）
     private bool onlineWaiting = false;         // 待合室（スタート前）
     private float onlineStartAt = -1f;          // 全員がそろって走り始める時刻（Time.realtimeSinceStartup）
-    private int onlineCourseKpm = 0;            // コースの基準（参加者の最大 Kpm）
+    private int onlineCourseKpm = 0;            // コースの基準（対戦は参加者の最大 Kpm。レースは 0 で、自分の Kpm を使う）
+    private bool diceRolling = false;           // サイコロの演出中（ごほうびはまだ足していない）
+    private bool onlineResultHold = false;      // レース：結果（順位）を出すまで、スペースで待合室へ戻らない
     private System.Random themeRng;             // お題の並びを決める乱数（シードから作る。null ならふだんの乱数）
 
     public TypingCourse Course => course;
@@ -939,15 +941,17 @@ public class TypingSoft : MonoBehaviour
         }
 
         float expectedKeys = (ghostRunner != null) ? ghostRunner.GetVisibleFinalCount() : -1f;
-        if (GameManager.isOnlineRace)
+        if (GameManager.isOnlineRace && onlineCourseKpm > 0)
         {
             // ネット対戦：参加者の最大 Kpm を基準にして、全員同じコースにする
-            int kpm = (onlineCourseKpm > 0) ? onlineCourseKpm : courseDefaultKpm;
-            expectedKeys = kpm * totalTime / 60f;
+            expectedKeys = onlineCourseKpm * totalTime / 60f;
         }
-        else if (expectedKeys <= 0f)
+        else if (GameManager.isOnlineRace || expectedKeys <= 0f)
         {
+            // レース（基準が 0 で届く）は、へやに入ったときの自分の Kpm で決める（回の成績でコースが変わらないように）。
+            // 対戦で全員の Kpm が 0 のときは、ふだんの Kpm か既定の Kpm になる（前と同じ）
             int kpm = gm.savedata.Status[st.Kpm];
+            if (IsOnlineRaceChild() && OnlineRace.Instance.RaceCourseKpm > 0) kpm = OnlineRace.Instance.RaceCourseKpm;
             if (kpm <= 0) kpm = courseDefaultKpm;
             expectedKeys = kpm * totalTime / 60f;
         }
@@ -1427,29 +1431,45 @@ public class TypingSoft : MonoBehaviour
         yield return new WaitUntil(() => diceAnim.GetCurrentAnimatorStateInfo(0).IsName(diceStates[diceNo-1]) &&
                                             diceAnim.GetCurrentAnimatorStateInfo(0).normalizedTime >= 1.0f);
 
+        ApplyDiceReward(diceNo, true);
+    }
+
+    /// <summary>
+    /// サイコロの目のシーカーを足し、ダイヤの数を 1 に戻して終了状態にする。
+    /// withEffects が false のとき（レースで次の回へ自動で進むとき）は、コインと声を出さない。
+    /// </summary>
+    private void ApplyDiceReward(int diceNo, bool withEffects)
+    {
         // 正解率が70%以下の場合、シーカーを増やさない
         if (correctAR > 0.7f)
         {
             if (diceNo == 6) {
                 seekerBonus += 36;
-                typingVoice.sayCoin3();
-                coins.SpawnCoins(20, 0);
-                coins.SpawnCoins(8, 1);
-                coins.SpawnCoins(8, 2);
+                if (withEffects)
+                {
+                    typingVoice.sayCoin3();
+                    coins.SpawnCoins(20, 0);
+                    coins.SpawnCoins(8, 1);
+                    coins.SpawnCoins(8, 2);
+                }
             } else if (diceNo == 5) {
                 seekerBonus += 20;
-                typingVoice.sayCoin3();
-                coins.SpawnCoins(14, 0);
-                coins.SpawnCoins(3, 1);
-                coins.SpawnCoins(3, 2);
+                if (withEffects)
+                {
+                    typingVoice.sayCoin3();
+                    coins.SpawnCoins(14, 0);
+                    coins.SpawnCoins(3, 1);
+                    coins.SpawnCoins(3, 2);
+                }
             } else {
                 seekerBonus += (int)(diceNo * 2)+6;
-                coins.SpawnCoins((int)(diceNo * 2)+6, 0);
+                if (withEffects) coins.SpawnCoins((int)(diceNo * 2)+6, 0);
             }
-            typingVoice.sayCoin3();
+            if (withEffects) typingVoice.sayCoin3();
             updateSeeker();
         }
         gm.savedata.Settings[se.GachaCnt] = 1;
+        diceRolling = false;
         spaceEnd = true;
     }
 
@@ -1527,6 +1547,7 @@ public class TypingSoft : MonoBehaviour
         }
         else if (spaceThrow)
         {
+            if (IsOnlineRaceChild() && onlineResultHold) return true;   // レース：結果を出すまでサイコロを投げない
             spaceThrow = false;
             if (GameManager.guestMode)
             {
@@ -1545,7 +1566,11 @@ public class TypingSoft : MonoBehaviour
                 gm.savedata.Status[st.Gold] = totalSeeker;      // 所持シーカー
                 if (GameManager.isOnlineRace)
                 {
-                    ReturnToArena(true);    // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
+                    if (IsOnlineRaceChild())
+                    {
+                        if (!onlineResultHold) ReturnToOnlineWaiting();     // レース：同じへやの待合室へ（ここで保存する）
+                    }
+                    else ReturnToArena(true);   // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
                     return true;
                 }
                 GameManager.SceneNo = (int)scene.House;         // ワールドシーンショップ前
@@ -1617,6 +1642,7 @@ public class TypingSoft : MonoBehaviour
             }
             else if (spaceThrow)
             {
+                if (IsOnlineRaceChild() && onlineResultHold) return;    // レース：結果を出すまでサイコロを投げない
                 spaceThrow = false;
                 if (GameManager.guestMode)
                 {
@@ -1634,7 +1660,11 @@ public class TypingSoft : MonoBehaviour
                     gm.savedata.Status[st.Gold] = totalSeeker;      // 所持シーカー
                     if (GameManager.isOnlineRace)
                     {
-                        ReturnToArena(true);    // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
+                        if (IsOnlineRaceChild())
+                        {
+                            if (!onlineResultHold) ReturnToOnlineWaiting();     // レース：同じへやの待合室へ（ここで保存する）
+                        }
+                        else ReturnToArena(true);   // ネット対戦：へやを出て闘技場前へ（ワールドで保存する）
                         return;
                     }
                     GameManager.SceneNo = (int)scene.House;         // ワールドシーンショップ前
@@ -1677,6 +1707,7 @@ public class TypingSoft : MonoBehaviour
     // アニメーション完了を待つコルーチン
     IEnumerator PlayAnimationsInSequence()
     {
+        diceRolling = true;
         for (int i = 0; i < animators.Length; i++)
         {
             Animator animator = animators[i];
@@ -2212,6 +2243,57 @@ public class TypingSoft : MonoBehaviour
         GameManager.SceneNo = (int)scene.Arena;
         SceneManager.LoadScene("WorldScene");
         goNextScene = true;
+    }
+
+    /// <summary>レースのへやに子どもとして入っているか（主催者・対戦・へやが消えたあとは false）。</summary>
+    private static bool IsOnlineRaceChild()
+    {
+        OnlineRace race = OnlineRace.Instance;
+        return GameManager.isOnlineRace && race != null && race.InRoom && race.IsRaceRoom && !race.IsHost;
+    }
+
+    /// <summary>
+    /// レース：結果のあと、同じへやの待合室へ戻る（タイピング画面を読み直す。接続と OnlineRace は残る）。
+    /// ごほうびは回ごとに、ふだんと同じ saveGameData で保存する（Firestore は今の時間制限の範囲だけ）。
+    /// </summary>
+    private void ReturnToOnlineWaiting()
+    {
+        if (goNextScene) return;
+        gm.savedata.Status[st.Gold] = totalSeeker;      // 所持シーカー（スペースで終えたときと同じ）
+        gm.saveGameData();
+        Debug.Log("TypingSoft: レースの結果を保存し、待合室へ戻ります。");
+        goNextScene = true;
+        SceneManager.LoadScene("typingStage");
+    }
+
+    /// <summary>
+    /// レース：結果画面のまま次の回のスタートが届いたとき（RaceStage が呼ぶ）。
+    /// サイコロがまだなら、演出なしでごほうびを足してから待合室へ戻る（ごほうびと保存は飛ばさない）。
+    /// </summary>
+    public void GoToNextOnlineRound()
+    {
+        if (goNextScene || !IsOnlineRaceChild()) return;
+        if (spaceThrow || diceRolling)
+        {
+            StopAllCoroutines();    // サイコロの演出を止める（画面を読み直すので演出は要らない）
+            if (spaceThrow) diaRank = new System.Random().Next(0, 5);
+            spaceThrow = false;
+            ApplyDiceReward(getDiceNo(diaRank, new System.Random().Next(1, 101)), false);
+            Debug.Log("TypingSoft: 次の回が始まるため、サイコロのごほうびを演出なしで足しました。");
+        }
+        ReturnToOnlineWaiting();
+    }
+
+    /// <summary>レース：結果（順位）を出すまでスペースで待合室へ戻らないようにする（RaceStage が呼ぶ。最長 15 秒）。</summary>
+    public void HoldOnlineResult(bool hold)
+    {
+        onlineResultHold = hold;
+    }
+
+    /// <summary>ネット対戦：「やめる」（途中退室の扉）を出す・隠す（レースの主催者が走っている間に隠す）。</summary>
+    public void SetOnlineExitVisible(bool visible)
+    {
+        if (exitTyping != null && GameManager.isOnlineRace && !GameManager.guestMode) exitTyping.SetActive(visible);
     }
 
     // 指練習モードかどうか

@@ -7,7 +7,7 @@ using UnityEngine.UI;
 /// <summary>
 /// ネット対戦（B）の受付ウィンドウ（WorldScene）。
 /// 入口のひつじ（RaceSheep）にぶつかると Player.cs から Open() が呼ばれる。
-/// 「へやを つくる／はいる」→ あいことば（数字 4 桁）とお題（つくるときだけ）→ けってい
+/// 「へやを つくる／はいる」→ あいことば（数字 4 桁）とお題・へやの種類（つくるときだけ）→ けってい
 /// → 接続・へや作成/入室がすんだら、お題を設定してタイピング画面（待合室）へ移る。
 /// あいことばは画面の 0〜9・けす ボタンのほか、キーボードの数字キーでも入れられる。
 /// 説明・エラーの文は、吹き出し（SpeechBubble）でひつじの頭の上にも出す。
@@ -30,6 +30,9 @@ public class RaceReception : MonoBehaviour
     [SerializeField] private TMP_Text messageText;          // 説明・エラーの表示（使わないなら空でよい）
     [SerializeField] private SpeechBubble bubble;           // 説明・エラーを出す吹き出し
     [SerializeField] private Transform speaker;             // 吹き出しを出す相手（ひつじ RaceSheep）
+    [SerializeField] private GameObject kindPanel;          // へやの種類のボタンの入れ物（つくるときだけ表示。無ければ対戦だけ）
+    [SerializeField] private Button battleKindButton;       // 「たいせん（3びきまで）」
+    [SerializeField] private Button raceKindButton;         // 「レース（みんなで）」
     [SerializeField] private Color odaiNormalColor = Color.white;
     [SerializeField] private Color odaiSelectedColor = new Color(1f, 0.85f, 0.4f);
 
@@ -38,6 +41,7 @@ public class RaceReception : MonoBehaviour
     private enum State { Closed, Mode, Input, Busy }
     private State state = State.Closed;
     private bool isCreate;
+    private bool isRace;                        // つくるへやの種類（false＝たいせん）
     private string code = "";
     private string selectedOdai;                // 選んだお題のファイル名
     private readonly Dictionary<string, Button> odaiButtons = new Dictionary<string, Button>();
@@ -64,6 +68,8 @@ public class RaceReception : MonoBehaviour
         if (deleteButton != null) deleteButton.onClick.AddListener(PushDelete);
         if (okButton != null) okButton.onClick.AddListener(Submit);
         if (backButton != null) backButton.onClick.AddListener(Back);
+        if (battleKindButton != null) battleKindButton.onClick.AddListener(() => SelectKind(false));
+        if (raceKindButton != null) raceKindButton.onClick.AddListener(() => SelectKind(true));
     }
 
     void OnDestroy()
@@ -133,13 +139,16 @@ public class RaceReception : MonoBehaviour
     {
         if (state != State.Mode) return;
         isCreate = create;
+        isRace = false;
         code = "";
         selectedOdai = null;
         UpdateCodeText();
         if (create) MakeOdaiList();
         UpdateOdaiColors();
+        UpdateKindColors();
         SetState(State.Input);
-        SetMessage(create ? RaceMessages.InputCodeCreate : RaceMessages.InputCodeJoin);
+        if (!create) SetMessage(RaceMessages.InputCodeJoin);
+        else SetMessage(HasKindButtons() ? RaceMessages.InputCodeCreateKind : RaceMessages.InputCodeCreate);
     }
 
     private void PushDigit(int n)
@@ -201,7 +210,7 @@ public class RaceReception : MonoBehaviour
     {
         OnlineRace race = OnlineRace.Instance;
         if (race == null) return;
-        if (isCreate) race.CreateRoom(code, selectedOdai);
+        if (isCreate) race.CreateRoom(code, selectedOdai, isRace);
         else race.JoinRoom(code);
     }
 
@@ -301,6 +310,7 @@ public class RaceReception : MonoBehaviour
         if (modePanel != null) modePanel.SetActive(s == State.Mode);
         if (inputPanel != null) inputPanel.SetActive(s == State.Input || busy);
         if (odaiPanel != null) odaiPanel.SetActive((s == State.Input || busy) && isCreate);
+        if (kindPanel != null) kindPanel.SetActive((s == State.Input || busy) && isCreate);
         if (okButton != null)
         {
             okButton.gameObject.SetActive(s == State.Input || busy);
@@ -368,6 +378,27 @@ public class RaceReception : MonoBehaviour
         if (state != State.Input) return;
         selectedOdai = name;
         UpdateOdaiColors();
+    }
+
+    private bool HasKindButtons()
+    {
+        return battleKindButton != null && raceKindButton != null;
+    }
+
+    private void SelectKind(bool race)
+    {
+        if (state != State.Input || !isCreate) return;
+        isRace = race;
+        UpdateKindColors();
+    }
+
+    // 選んでいる種類のボタンを、お題と同じ色で目立たせる
+    private void UpdateKindColors()
+    {
+        if (battleKindButton != null && battleKindButton.targetGraphic != null)
+            battleKindButton.targetGraphic.color = isRace ? odaiNormalColor : odaiSelectedColor;
+        if (raceKindButton != null && raceKindButton.targetGraphic != null)
+            raceKindButton.targetGraphic.color = isRace ? odaiSelectedColor : odaiNormalColor;
     }
 
     private void UpdateOdaiColors()

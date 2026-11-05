@@ -12,9 +12,10 @@ mergeInto(LibraryManager.library, {
         }
     },
 
-    RaceCreateRoomJslib: function(code, odai, equip, kpm) {
+    // kind は "r"（レース）か ""（対戦）
+    RaceCreateRoomJslib: function(code, odai, equip, kpm, kind) {
         if (typeof window.raceCreateRoomFromUnity === "function") {
-            window.raceCreateRoomFromUnity(UTF8ToString(code), UTF8ToString(odai), UTF8ToString(equip), kpm);
+            window.raceCreateRoomFromUnity(UTF8ToString(code), UTF8ToString(odai), UTF8ToString(equip), kpm, UTF8ToString(kind));
         } else if (window.unityInstance) {
             window.unityInstance.SendMessage('OnlineRace', 'OnRaceError', 'load');
         }

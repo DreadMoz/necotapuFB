@@ -11,6 +11,8 @@ using UnityEngine;
 /// - へやの状態（あいことば・自分の席・相手の装備など）を持ち、シーンをまたいで残る（DontDestroyOnLoad）。
 ///   シーン移動中に届いた知らせも状態にためておき、画面側は event を受けるか状態を読む。
 /// - エディタでは jslib を呼ばず、「にせの相手」で動きを確かめられる。
+/// - レース（②。へやの種類 "r"）では席番号を使わない。子どもは自分の許可・順位とへやの状態だけを受け取り、
+///   主催者は参加者（許可の番号 id ごと）の進み具合・結果・順位を受け取る（調査_レース.md の 10-0）。
 /// </summary>
 public class OnlineRace : MonoBehaviour
 {
@@ -18,7 +20,7 @@ public class OnlineRace : MonoBehaviour
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     [DllImport("__Internal")] private static extern void RaceConnectJslib();
-    [DllImport("__Internal")] private static extern void RaceCreateRoomJslib(string code, string odai, string equip, int kpm);
+    [DllImport("__Internal")] private static extern void RaceCreateRoomJslib(string code, string odai, string equip, int kpm, string kind);
     [DllImport("__Internal")] private static extern void RaceJoinRoomJslib(string code, string equip, int kpm);
     [DllImport("__Internal")] private static extern void RaceStartJslib();
     [DllImport("__Internal")] private static extern void RaceSendProgressJslib(int count);
@@ -29,6 +31,8 @@ public class OnlineRace : MonoBehaviour
     public const string OdaiPrefix = "c";               // お題の番号は "c" + TextCustom のファイル名
     public const string OdaiFolder = "TextCustom/";
     public const float RaceTime = 60f;                  // 対戦の時間（お題の timer に関係なく 60 秒）
+    public const string RaceKind = "r";                 // レースのへやの種類（netrace.js の RACE_KIND）
+    public const int RaceMaxRounds = 10;                // 1 つのへやで走れる回数（netrace.js・ルールと合わせる）
 
     [Header("エディタ用（WebGL ビルドでは使わない）")]
     [SerializeField] private bool editorFakeOpponent = true;    // にせの相手を出す
@@ -37,6 +41,12 @@ public class OnlineRace : MonoBehaviour
     [SerializeField] private int editorFakeKpm = 120;
     [SerializeField] private EditorFakeResult editorFakeResult = EditorFakeResult.Random;  // にせの相手の結果（順位の確認用）
     [SerializeField] private bool editorFakeFalls = false;      // にせの相手のペースを 20・35・50 秒で急に落とす（こける確認用）
+    [Header("エディタ用：レース")]
+    [SerializeField] private bool editorJoinRace = false;       // 「はいる」でレースのへやに子どもとして入ったことにする
+    [SerializeField] private int editorRaceRank = 3;            // にせの順位（0 なら 1〜15 からランダム）
+    [SerializeField] private int editorRaceTotal = 38;          // にせの人数
+    [SerializeField] private float editorRaceRankDelay = 3f;    // 時間切れから順位が届くまでの秒数（15 より大きくすると「順位なし」の確認）
+    [SerializeField] private int editorRaceEntrants = 3;        // 主催者のとき、入ってくるにせの子どもの数
 
     /// <summary>エディタのにせの相手の結果の決め方。</summary>
     public enum EditorFakeResult { Random, Win, Lose, Same }
@@ -54,6 +64,21 @@ public class OnlineRace : MonoBehaviour
         public int finalMiss;
     }
 
+    /// <summary>レースの参加者 1 匹の情報（主催者だけが受け取る。id は許可の番号）。</summary>
+    public class EntrantInfo
+    {
+        public int id;
+        public string equip = "";
+        public int kpm;
+        public bool gone;           // 切れた
+        public int count;           // 今の回の進み具合
+        public bool hasFinal;       // 今の回の結果が届いた
+        public int finalCount;
+        public int finalMiss;
+        public int rank;            // 今の回の順位（0 ならまだ）
+        public int total;
+    }
+
     // ---- 状態 ----
     public bool IsConnected { get; private set; }
     public bool InRoom { get; private set; }
@@ -68,8 +93,40 @@ public class OnlineRace : MonoBehaviour
     public string ClosedReason { get; private set; }    // へやが消えた理由（なければ null）
     private readonly Dictionary<int, SeatInfo> seats = new Dictionary<int, SeatInfo>();
 
+    // ---- レースの状態 ----
+    public bool IsRaceRoom { get; private set; }
+    public int Round { get; private set; }              // へやの今の回の番号（最後に届いたスタート）
+    public int RanRound { get; private set; }           // この端末が走り始めた回の番号（MarkRoundBegun）
+    public bool Admitted { get; private set; }          // 子ども：主催者の許可が出た
+    public bool HostAway { get; private set; }          // 子ども：主催者が切れている
+    public int RankRound { get; private set; }          // 子ども：順位が届いた回（0 ならまだ）
+    public int MyRank { get; private set; }
+    public int RankTotal { get; private set; }
+    public int LastRaceCount { get; private set; } = -1;    // 子ども：前の回に打てた数（前回との差に使う。-1 ならまだ）
+    public int RoundDoneRound { get; private set; }     // 主催者：順位を書き終えた回
+    public int RaceCourseKpm { get; private set; }      // 子ども：へやに入ったときの Kpm（同じへやの間はコースの基準を変えない）
+    public string RaceExitError { get; private set; }   // 子ども：へやを出る理由（満員 full・ほかの画面 other）。シーン移動中に届いても残す
+    private readonly Dictionary<int, EntrantInfo> entrants = new Dictionary<int, EntrantInfo>();
+
     /// <summary>相手の席（自分は入らない）。</summary>
     public IEnumerable<SeatInfo> Seats => seats.Values;
+
+    /// <summary>レースの参加者（主催者だけ）。</summary>
+    public IEnumerable<EntrantInfo> Entrants => entrants.Values;
+
+    /// <summary>レースの切れていない参加者の数（主催者だけ）。</summary>
+    public int ActiveEntrantCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var e in entrants.Values) if (!e.gone) n++;
+            return n;
+        }
+    }
+
+    /// <summary>スタートが届いていて、まだこの端末で始めていない（対戦は Started と同じ）。</summary>
+    public bool ShouldBeginRound => Started && (!IsRaceRoom || Round > RanRound);
 
     // ---- 知らせ ----
     public event Action Ready;                  // 接続できた
@@ -83,14 +140,34 @@ public class OnlineRace : MonoBehaviour
     public event Action<SeatInfo> Final;        // 相手の結果
     public event Action<string> Closed;         // へやが消えた
     public event Action Left;                   // 出る処理が終わった
+    // レース
+    public event Action RaceAdmitted;                   // 子ども：許可が出た
+    public event Action<bool> HostAwayChanged;          // 子ども：主催者が切れた（true）・戻った（false）
+    public event Action RankArrived;                    // 子ども：今の回の順位が届いた
+    public event Action<EntrantInfo> EntrantChanged;    // 主催者：参加者が入った・装備が変わった
+    public event Action<EntrantInfo> EntrantGone;       // 主催者：参加者が切れた
+    public event Action<EntrantInfo> EntrantBack;       // 主催者：参加者が戻った
+    public event Action<EntrantInfo> EntrantProgress;   // 主催者：参加者の進み具合
+    public event Action<EntrantInfo> EntrantFinal;      // 主催者：参加者の結果
+    public event Action<EntrantInfo> EntrantRank;       // 主催者：参加者の順位
+    public event Action<int> RoundDone;                 // 主催者：その回の順位を書き終えた（「おわる」を押せる）
 
     // ---- SendMessage で届く JSON の形 ----
-    [Serializable] private class RoomMsg { public string code; public int seat; public string odai; public bool host; public bool rejoin; }
+    [Serializable] private class RoomMsg { public string code; public int seat; public string odai; public bool host; public bool rejoin; public string kind; public int round; }
     [Serializable] private class SeatMsg { public int seat; public string e; public int k; }
-    [Serializable] private class StartMsg { public int seed; public int k; public int startInMs; }
+    [Serializable] private class StartMsg { public int seed; public int k; public int startInMs; public int round; }
     [Serializable] private class ProgressMsg { public int seat; public int c; }
     [Serializable] private class FinalMsg { public int seat; public int c; public int x; }
     [Serializable] private class SeatOnlyMsg { public int seat; }
+    [Serializable] private class AdmittedMsg { public int no; }
+    [Serializable] private class HostAwayMsg { public bool away; }
+    [Serializable] private class RankMsg { public int round; public int rank; public int total; }
+    [Serializable] private class EntrantMsg { public int id; public string e; public int k; public bool gone; }
+    [Serializable] private class EntrantIdMsg { public int id; }
+    [Serializable] private class EntrantProgressMsg { public int id; public int c; }
+    [Serializable] private class EntrantFinalMsg { public int id; public int c; public int x; }
+    [Serializable] private class EntrantRankMsg { public int id; public int rank; public int total; }
+    [Serializable] private class RoundDoneMsg { public int round; public int total; }
 
     void Awake()
     {
@@ -119,16 +196,16 @@ public class OnlineRace : MonoBehaviour
 #endif
     }
 
-    /// <summary>へやを作る。odaiName は TextCustom のファイル名（例 "country"）。</summary>
-    public void CreateRoom(string code, string odaiName)
+    /// <summary>へやを作る。odaiName は TextCustom のファイル名（例 "country"）。race が true ならレースのへや。</summary>
+    public void CreateRoom(string code, string odaiName, bool race = false)
     {
         string odai = OdaiPrefix + odaiName;
-        Debug.Log($"OnlineRace: へやを作ります（あいことば={code}、お題={odai}）。");
+        Debug.Log($"OnlineRace: へやを作ります（あいことば={code}、お題={odai}、{(race ? "レース" : "対戦")}）。");
         ResetRoom();
 #if UNITY_WEBGL && !UNITY_EDITOR
-        RaceCreateRoomJslib(code, odai, MyEquip(), MyKpm());
+        RaceCreateRoomJslib(code, odai, MyEquip(), MyKpm(), race ? RaceKind : "");
 #else
-        StartCoroutine(EditorCreate(code, odai));
+        StartCoroutine(EditorCreate(code, odai, race));
 #endif
     }
 
@@ -137,6 +214,7 @@ public class OnlineRace : MonoBehaviour
     {
         Debug.Log($"OnlineRace: へやに入ります（あいことば={code}）。");
         ResetRoom();    // 席の知らせは入室の知らせより先に届くことがあるので、ここで前のへやの情報を消す
+        RaceCourseKpm = MyKpm();
 #if UNITY_WEBGL && !UNITY_EDITOR
         RaceJoinRoomJslib(code, MyEquip(), MyKpm());
 #else
@@ -181,8 +259,23 @@ public class OnlineRace : MonoBehaviour
         RaceLeaveJslib();
 #else
         StopAllCoroutines();
+        editorRaceRunning = false;
         StartCoroutine(EditorInvoke(0.1f, () => OnRaceLeft("")));
 #endif
+    }
+
+    /// <summary>レース：この端末でその回を走り始めた（RaceStage が呼ぶ）。</summary>
+    public void MarkRoundBegun()
+    {
+        RanRound = Round;
+    }
+
+    /// <summary>レース：この回に打てた数を覚え、前の回の数を返す（前の回がなければ -1）。</summary>
+    public int RecordRaceCount(int count)
+    {
+        int prev = LastRaceCount;
+        LastRaceCount = count;
+        return prev;
     }
 
     /// <summary>お題の番号（"c" + ファイル名）が 0fileList に入っているか確かめ、ファイル名を返す。使えなければ null。</summary>
@@ -262,6 +355,29 @@ public class OnlineRace : MonoBehaviour
         Started = false;
         ClosedReason = null;
         seats.Clear();
+        IsRaceRoom = false;
+        Round = 0;
+        RanRound = 0;
+        Admitted = false;
+        HostAway = false;
+        RankRound = 0;
+        MyRank = 0;
+        RankTotal = 0;
+        LastRaceCount = -1;
+        RoundDoneRound = 0;
+        RaceExitError = null;
+        RaceCourseKpm = 0;
+        entrants.Clear();
+    }
+
+    private EntrantInfo GetEntrant(int id)
+    {
+        if (!entrants.TryGetValue(id, out EntrantInfo info))
+        {
+            info = new EntrantInfo { id = id };
+            entrants[id] = info;
+        }
+        return info;
     }
 
     private SeatInfo GetSeat(int seat)
@@ -297,6 +413,7 @@ public class OnlineRace : MonoBehaviour
     public void OnRaceError(string code)
     {
         Debug.Log($"OnlineRace: エラー {code}");
+        if (InRoom && IsRaceRoom && (code == "full" || code == "other")) RaceExitError = code;
         Error?.Invoke(code);
     }
 
@@ -304,17 +421,17 @@ public class OnlineRace : MonoBehaviour
     {
         RoomMsg m = Parse<RoomMsg>(json);
         if (m == null) return;
-        EnterRoom(m.code, m.seat, true, m.odai);
+        EnterRoom(m.code, m.seat, true, m.odai, m.kind, m.round);
     }
 
     public void OnRaceJoined(string json)
     {
         RoomMsg m = Parse<RoomMsg>(json);
         if (m == null) return;
-        EnterRoom(m.code, m.seat, m.host, m.odai);
+        EnterRoom(m.code, m.seat, m.host, m.odai, m.kind, m.round);
     }
 
-    private void EnterRoom(string code, int seat, bool host, string odai)
+    private void EnterRoom(string code, int seat, bool host, string odai, string kind, int round)
     {
         // 席の知らせは入室の知らせより先に届くことがあるので、席の一覧はここでは消さない
         InRoom = true;
@@ -325,6 +442,8 @@ public class OnlineRace : MonoBehaviour
         Started = false;
         ClosedReason = null;
         seats.Remove(seat);
+        IsRaceRoom = (kind == RaceKind);
+        Round = round;      // 回の間に入った子は、前の回の番号（次のスタートで 1 つ進む）
         Entered?.Invoke();
     }
 
@@ -346,6 +465,18 @@ public class OnlineRace : MonoBehaviour
         StartSeed = m.seed;
         StartKpm = m.k;
         StartAt = Time.realtimeSinceStartup + m.startInMs / 1000f;
+        if (IsRaceRoom)
+        {
+            Round = m.round;
+            // 主催者：参加者の数・結果・順位は回ごとに数え直す
+            foreach (var e in entrants.Values)
+            {
+                e.count = 0;
+                e.hasFinal = false;
+                e.rank = 0;
+                e.total = 0;
+            }
+        }
         RaceStarted?.Invoke();
     }
 
@@ -400,6 +531,109 @@ public class OnlineRace : MonoBehaviour
         Left?.Invoke();
     }
 
+    // ---- レース：子ども ----
+
+    public void OnRaceAdmitted(string json)
+    {
+        AdmittedMsg m = Parse<AdmittedMsg>(json);
+        if (m == null) return;
+        Admitted = true;
+        RaceAdmitted?.Invoke();
+    }
+
+    public void OnRaceHostAway(string json)
+    {
+        HostAwayMsg m = Parse<HostAwayMsg>(json);
+        if (m == null) return;
+        HostAway = m.away;
+        HostAwayChanged?.Invoke(m.away);
+    }
+
+    public void OnRaceRank(string json)
+    {
+        RankMsg m = Parse<RankMsg>(json);
+        if (m == null) return;
+        // この端末が走った回の順位だけを受ける（回の間に戻った子に、前の回の順位を出さない）
+        if (m.round <= 0 || m.round != RanRound)
+        {
+            Debug.Log($"OnlineRace: 走っていない回（{m.round}）の順位なので使いません。");
+            return;
+        }
+        RankRound = m.round;
+        MyRank = m.rank;
+        RankTotal = m.total;
+        RankArrived?.Invoke();
+    }
+
+    // ---- レース：主催者（②-4 の観戦画面で使う） ----
+
+    public void OnRaceEntrant(string json)
+    {
+        EntrantMsg m = Parse<EntrantMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.equip = m.e ?? "";
+        info.kpm = m.k;
+        info.gone = m.gone;
+        EntrantChanged?.Invoke(info);
+    }
+
+    public void OnRaceEntrantGone(string json)
+    {
+        EntrantIdMsg m = Parse<EntrantIdMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.gone = true;
+        EntrantGone?.Invoke(info);
+    }
+
+    public void OnRaceEntrantBack(string json)
+    {
+        EntrantIdMsg m = Parse<EntrantIdMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.gone = false;
+        EntrantBack?.Invoke(info);
+    }
+
+    public void OnRaceEntrantProgress(string json)
+    {
+        EntrantProgressMsg m = Parse<EntrantProgressMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.count = Mathf.Max(info.count, m.c);
+        EntrantProgress?.Invoke(info);
+    }
+
+    public void OnRaceEntrantFinal(string json)
+    {
+        EntrantFinalMsg m = Parse<EntrantFinalMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.hasFinal = true;
+        info.finalCount = m.c;
+        info.finalMiss = m.x;
+        EntrantFinal?.Invoke(info);
+    }
+
+    public void OnRaceEntrantRank(string json)
+    {
+        EntrantRankMsg m = Parse<EntrantRankMsg>(json);
+        if (m == null) return;
+        EntrantInfo info = GetEntrant(m.id);
+        info.rank = m.rank;
+        info.total = m.total;
+        EntrantRank?.Invoke(info);
+    }
+
+    public void OnRaceRoundDone(string json)
+    {
+        RoundDoneMsg m = Parse<RoundDoneMsg>(json);
+        if (m == null) return;
+        RoundDoneRound = m.round;
+        RoundDone?.Invoke(m.round);
+    }
+
     // ============================================================
     // エディタ用の「にせの相手」
     // ============================================================
@@ -410,9 +644,21 @@ public class OnlineRace : MonoBehaviour
         action();
     }
 
-    private IEnumerator EditorCreate(string code, string odai)
+    private IEnumerator EditorCreate(string code, string odai, bool race)
     {
         yield return new WaitForSecondsRealtime(0.3f);
+        if (race)
+        {
+            // レースの主催者：にせの子どもが少しずつ入ってくる
+            OnRaceCreated(JsonUtility.ToJson(new RoomMsg { code = code, seat = 0, odai = odai, host = true, kind = RaceKind }));
+            for (int i = 1; i <= editorRaceEntrants; i++)
+            {
+                yield return new WaitForSecondsRealtime(editorFakeDelay);
+                if (!InRoom) yield break;
+                OnRaceEntrant(JsonUtility.ToJson(new EntrantMsg { id = i, e = editorFakeEquip, k = editorFakeKpm - i * 10 }));
+            }
+            yield break;
+        }
         OnRaceCreated(JsonUtility.ToJson(new RoomMsg { code = code, seat = 1, odai = odai, host = true }));
         if (!editorFakeOpponent) yield break;
         yield return new WaitForSecondsRealtime(editorFakeDelay);
@@ -426,6 +672,14 @@ public class OnlineRace : MonoBehaviour
         // 主催者（席 1）がいるへやに、席 2 で入ったことにする。お題は 0fileList の最初のもの
         List<string> names = LoadOdaiNames();
         string odai = OdaiPrefix + (names.Count > 0 ? names[0] : "");
+        if (editorJoinRace)
+        {
+            // レースの子ども：入ってから少しして許可が出る。スタートは右クリックの「にせの主催者がスタートする」
+            OnRaceJoined(JsonUtility.ToJson(new RoomMsg { code = code, seat = 0, odai = odai, host = false, kind = RaceKind }));
+            yield return new WaitForSecondsRealtime(1f);
+            if (InRoom) OnRaceAdmitted(JsonUtility.ToJson(new AdmittedMsg { no = 1 }));
+            yield break;
+        }
         if (editorFakeOpponent)
         {
             OnRaceSeat(JsonUtility.ToJson(new SeatMsg { seat = 1, e = editorFakeEquip, k = editorFakeKpm }));
@@ -437,6 +691,11 @@ public class OnlineRace : MonoBehaviour
     private IEnumerator EditorStart()
     {
         if (!InRoom || !IsHost) { OnRaceError("nothost"); yield break; }
+        if (IsRaceRoom)
+        {
+            yield return EditorRaceHostStart();
+            yield break;
+        }
         if (Started) yield break;
         int k = MyKpm();
         int active = 0;
@@ -507,10 +766,101 @@ public class OnlineRace : MonoBehaviour
         }
     }
 
-    [ContextMenu("にせの主催者がスタートする（へやに はいったとき）")]
+    // ---- レース ----
+    private bool editorRaceRunning = false;
+
+    // レースの主催者のスタート（netrace.js の startRaceRound と同じ確かめ方）
+    private IEnumerator EditorRaceHostStart()
+    {
+        if (editorRaceRunning) { OnRaceError("running"); yield break; }
+        if (Round >= RaceMaxRounds) { OnRaceError("maxround"); yield break; }
+        if (ActiveEntrantCount < 1) { OnRaceError("notenough"); yield break; }
+        yield return new WaitForSecondsRealtime(0.2f);
+        int k = 0;
+        foreach (var e in entrants.Values) if (!e.gone) k = Mathf.Max(k, e.kpm);
+        int round = Round + 1;
+        OnRaceStart(JsonUtility.ToJson(new StartMsg { seed = UnityEngine.Random.Range(0, int.MaxValue), k = k, startInMs = 10000, round = round }));
+        StartCoroutine(EditorRaceHostRun(round));
+    }
+
+    // にせの子どもが走る：5 秒ごとに数、60 秒で結果、少しして順位と「書き終えた」
+    private IEnumerator EditorRaceHostRun(int round)
+    {
+        editorRaceRunning = true;
+        var list = new List<EntrantInfo>(entrants.Values);
+        var counts = new Dictionary<int, float>();
+        for (int i = 1; i <= 12; i++)
+        {
+            while (Time.realtimeSinceStartup < StartAt + i * 5f) yield return null;
+            if (!InRoom) { editorRaceRunning = false; yield break; }
+            foreach (var e in list)
+            {
+                if (e.gone) continue;
+                counts.TryGetValue(e.id, out float c);
+                c += Mathf.Max(e.kpm, 10) / 60f * 5f * UnityEngine.Random.Range(0.6f, 1.3f);
+                counts[e.id] = c;
+                if (i < 12) OnRaceEntrantProgress(JsonUtility.ToJson(new EntrantProgressMsg { id = e.id, c = Mathf.FloorToInt(c) }));
+                else OnRaceEntrantFinal(JsonUtility.ToJson(new EntrantFinalMsg { id = e.id, c = Mathf.FloorToInt(c), x = UnityEngine.Random.Range(0, 10) }));
+            }
+        }
+        yield return new WaitForSecondsRealtime(2f);
+        if (!InRoom) { editorRaceRunning = false; yield break; }
+        list.Sort((a, b) => b.finalCount.CompareTo(a.finalCount));
+        int total = 0;
+        foreach (var e in list) if (e.hasFinal) total++;
+        int rank = 0;
+        foreach (var e in list)
+        {
+            if (!e.hasFinal) continue;
+            rank++;
+            OnRaceEntrantRank(JsonUtility.ToJson(new EntrantRankMsg { id = e.id, rank = rank, total = total }));
+        }
+        editorRaceRunning = false;
+        OnRaceRoundDone(JsonUtility.ToJson(new RoundDoneMsg { round = round, total = total }));
+    }
+
+    // レースの子ども：にせの主催者がスタートし、時間切れのあとに順位が届く
+    private void EditorRaceChildStart()
+    {
+        if (editorRaceRunning) return;
+        int round = Round + 1;
+        OnRaceStart(JsonUtility.ToJson(new StartMsg { seed = UnityEngine.Random.Range(0, int.MaxValue), k = 0, startInMs = 10000, round = round }));
+        StartCoroutine(EditorRaceChildRank(round));
+    }
+
+    private IEnumerator EditorRaceChildRank(int round)
+    {
+        editorRaceRunning = true;
+        while (Time.realtimeSinceStartup < StartAt + RaceTime + 1f) yield return null;
+        editorRaceRunning = false;      // 時間切れのあとは、つぎの回をスタートできる（順位を待たずに進む確認もできる）
+        yield return new WaitForSecondsRealtime(editorRaceRankDelay);
+        if (!InRoom) yield break;
+        int rank = (editorRaceRank > 0) ? editorRaceRank : UnityEngine.Random.Range(1, 16);
+        OnRaceRank(JsonUtility.ToJson(new RankMsg { round = round, rank = rank, total = Mathf.Max(rank, editorRaceTotal) }));
+    }
+
+    [ContextMenu("レース：にせの主催者が切れる")]
+    private void EditorFakeHostAway()
+    {
+        OnRaceHostAway(JsonUtility.ToJson(new HostAwayMsg { away = true }));
+    }
+
+    [ContextMenu("レース：にせの主催者が戻る")]
+    private void EditorFakeHostReturn()
+    {
+        OnRaceHostAway(JsonUtility.ToJson(new HostAwayMsg { away = false }));
+    }
+
+    [ContextMenu("にせの主催者がスタートする（へやに はいったとき。レースは つぎの回も）")]
     private void EditorFakeHostStart()
     {
-        if (!InRoom || IsHost || Started) return;
+        if (!InRoom || IsHost) return;
+        if (IsRaceRoom)
+        {
+            if (Admitted) EditorRaceChildStart();
+            return;
+        }
+        if (Started) return;
         int k = MyKpm();
         foreach (var info in seats.Values) k = Mathf.Max(k, info.kpm);
         EditorFakeStartNow(k);

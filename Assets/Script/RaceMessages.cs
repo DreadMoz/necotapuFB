@@ -26,6 +26,11 @@ public static class RaceMessages
             case "badodai": return "その おだいは つかえないよ";
             case "noodai": return "メ〜メ〜 おだいを えらんでね";
             case "closed": return "へやが なくなったよ";
+            // レース（②）
+            case "other": return "ほかの がめんで おなじ ひとが はいったよ";
+            case "running": return "いま はしっているよ。おわるまで まってね";
+            case "maxround": return "この へやで はしれるのは 10かい までだよ";
+            case "racelimit": return "きょうの レースは おしまい。また あしたね";
             default: return "うまく いかなかったよ。もういちど ためしてね";
         }
     }
@@ -40,6 +45,31 @@ public static class RaceMessages
     public const string Starting = "はじまるよ！";
     public const string ResultWaiting = "けっかを まってね…";
     public const string NoOpponentResult = "けっかが とどかなかったよ";
+
+    // ---- レース（②） ----
+    public const string InputCodeCreateKind = "たいせんか レースを えらんでね。タイピングの おだいと、へやに はいる あいことばも きめてね（すうじ 4つ）";
+    public const string WaitTeacher = "せんせいを まってね";
+    public const string WaitNextRace = "つぎの レースを まってね";
+    public const string RaceWaitEntrant = "ともだちが はいるのを まってね";
+    public const string RaceNotEnough = "ともだちが はいってから スタートしてね";
+    public const string RaceHostPressStart = "スタートを おしてね（スペースキーでも はじまるよ）";
+    public const string RaceHostNext = "つぎの レースは スタートを おしてね";
+    public const string RaceHostMax = "この へやの レースは おしまい";
+
+    /// <summary>前の回との差（例「さっきより +12たぷたぷ」）。</summary>
+    public static string CountDiff(int diff)
+    {
+        if (diff == 0) return "さっきと おなじ";
+        return (diff > 0) ? $"さっきより +{diff}たぷたぷ" : $"さっきより {diff}たぷたぷ";
+    }
+
+    /// <summary>主催者の仮の画面（②-4 の観戦画面までのあいだ）の表示。</summary>
+    public static string RaceHostStatus(int entrants, int round, bool running, int finals)
+    {
+        string line = $"さんか {entrants}ひき";
+        if (round > 0) line += running ? $"　{round}かいめ はしっているよ（ゴール {finals}ひき）" : $"　{round}かいめ おわり";
+        return line;
+    }
 
     /// <summary>結果画面の順位（例「2位 / 3匹」）。順位の表示だけは隊長の決定で漢字を使う。</summary>
     public static string Rank(int rank, int total)
