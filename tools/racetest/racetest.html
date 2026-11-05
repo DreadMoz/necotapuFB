@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ねこたぷ 対戦の通信テスト</title>
+<title>ねこたぷ 対戦・レースの通信テスト</title>
 <style>
   body { font-family: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", sans-serif; background:#fffaf2; color:#333; margin:0; padding:16px; }
   main { max-width: 860px; margin: 0 auto; }
@@ -24,7 +24,7 @@
 </head>
 <body>
 <main>
-  <h1>ねこたぷ 対戦の通信テスト</h1>
+  <h1>ねこたぷ 対戦・レースの通信テスト</h1>
   <div class="sub">Unity なしで netrace.js（WebGL/netrace.js）を動かします。2 つのブラウザで、同じドメインの別アカウントでログインして試します。</div>
 
   <section>
@@ -35,6 +35,8 @@
     <span id="who">まだログインしていません</span><br>
     <button id="btnConnect">接続（raceConnectFromUnity）</button>
     <span id="bytes"></span>
+    <button id="btnBytesReset">受信量を 0 に</button>
+    <table id="bytesTable" style="margin-top:6px"></table>
   </section>
 
   <section>
@@ -43,17 +45,27 @@
     <label>お題番号 <input id="odai" value="c1"></label>
     <label>装備 <input id="equip" value="201,3,0,5,0,0,2"></label>
     <label>Kpm <input id="kpm" value="80" type="number"></label><br>
-    <button id="btnCreate">へやを つくる</button>
-    <button id="btnJoin">へやに はいる</button>
-    <button id="btnStart">スタート（主催者）</button>
-    <button id="btnLeave">でる（raceLeaveFromUnity）</button>
+    <button id="btnCreate">へやを つくる（対戦）</button>
+    <button id="btnCreateRace">へやを つくる（レース）</button>
+    <button id="btnJoin">へやに はいる（種類は自動）</button>
+    <button id="btnStart">スタート／つぎの回（主催者）</button>
+    <button id="btnLeave">でる（raceLeaveFromUnity）</button><br>
+    <label><input type="checkbox" id="noAutoFinal" style="width:auto"> 結果を自動で送らない（あとから届く結果・届かない結果を試す）</label>
+    <button id="btnFinal">結果を送る</button>
     <div id="state" style="margin-top:8px"></div>
   </section>
 
   <section>
-    <h2>3. 席のようす</h2>
+    <h2>3. 席のようす（対戦）・自分の結果</h2>
     <table id="seats"></table>
     <div id="race" style="margin-top:6px"></div>
+    <div id="myRank" style="margin-top:6px;font-weight:bold"></div>
+  </section>
+
+  <section>
+    <h2>3b. レースの参加者（主催者だけに届く）</h2>
+    <div id="raceInfo"></div>
+    <table id="entrants"></table>
   </section>
 
   <section>
@@ -63,7 +75,10 @@
     <button class="bad" id="badOther">ほかの子の席に書く</button>
     <button class="bad" id="badLateJoin">スタート後に席 3 に入る</button>
     <button class="bad" id="badCnt">へやを作らずにカウンターだけ増やす</button>
-    <button class="bad" id="badBig">大きすぎる文字数を送る</button>
+    <button class="bad" id="badBig">大きすぎる文字数を送る</button><br>
+    <button class="bad" id="badRaceOther">レース：ほかの子の進み具合に書く</button>
+    <button class="bad" id="badRaceRa">レース：子どもが自分で許可を書く</button>
+    <button class="bad" id="badRaceCnt">レース：スタートせずにカウンターだけ増やす</button>
     <table id="badResults" style="margin-top:6px"></table>
   </section>
 
@@ -101,8 +116,11 @@ function log(msg) {
 // ------------------------------------------------------------
 // Unity のかわり：SendMessage を受けて画面に出す
 // ------------------------------------------------------------
-const me = { path: null, seat: 0, host: false };
+const me = { path: null, seat: 0, host: false, kind: "" };
 const seats = {};      // 席 → { e, k, c, f, gone }
+const entrants = {};   // レース（主催者）：番号 → { e, k, c, f, rank, gone }
+const raceState = { round: 0, admitted: null, hostAway: false, done: "" };
+let lastStart = null;
 let raceTimer = null;
 
 window.unityInstance = {
@@ -113,20 +131,50 @@ window.unityInstance = {
     switch (method) {
       case "OnRaceCreated":
       case "OnRaceJoined":
-        me.seat = v.seat; me.host = v.seat === 1 || v.host === true;
+        me.kind = v.kind || "";
+        me.seat = v.seat; me.host = v.seat === 1 || v.host === true || (me.kind === "r" && method === "OnRaceCreated");
         me.path = `r/${myPrefix()}/${v.code}`;
-        seats[v.seat] = Object.assign(seats[v.seat] || {}, { e: $("equip").value, k: Number($("kpm").value), me: true });
+        raceState.round = v.round || 0; raceState.admitted = me.kind === "r" && !me.host ? "まだ" : null;
+        if (!me.kind) seats[v.seat] = Object.assign(seats[v.seat] || {}, { e: $("equip").value, k: Number($("kpm").value), me: true });
+        mark(method);
+        break;
+      case "OnRaceReady": mark("接続できた"); break;
+      case "OnRaceAdmitted": raceState.admitted = `許可された（番号 ${v.no}）`; break;
+      case "OnRaceHostAway": raceState.hostAway = v.away; break;
+      case "OnRaceRank":
+        $("myRank").textContent = `${v.round} 回目：${v.rank} 位 / ${v.total} 匹`;
+        mark(`${v.round} 回目の順位が届いた`);
+        break;
+      case "OnRaceEntrant": entrants[v.id] = Object.assign(entrants[v.id] || {}, { e: v.e, k: v.k, gone: v.gone }); break;
+      case "OnRaceEntrantGone": (entrants[v.id] ||= {}).gone = true; break;
+      case "OnRaceEntrantBack": (entrants[v.id] ||= {}).gone = false; break;
+      case "OnRaceEntrantProgress": (entrants[v.id] ||= {}).c = v.c; break;
+      case "OnRaceEntrantFinal": (entrants[v.id] ||= {}).f = `${v.c}（ミス ${v.x}）`; break;
+      case "OnRaceEntrantRank": (entrants[v.id] ||= {}).rank = `${v.rank} / ${v.total}`; break;
+      case "OnRaceRoundDone":
+        raceState.done = `${v.round} 回目の順位を書き終えた（${v.total} 匹）`;
+        mark(`${v.round} 回目の順位を書き終えた`);
         break;
       case "OnRaceSeat": seats[v.seat] = Object.assign(seats[v.seat] || {}, { e: v.e, k: v.k, gone: false }); break;
       case "OnRaceProgress": (seats[v.seat] ||= {}).c = v.c; break;
       case "OnRaceFinal": (seats[v.seat] ||= {}).f = `${v.c}（ミス ${v.x}）`; break;
       case "OnRaceDisconnected": (seats[v.seat] ||= {}).gone = true; break;
       case "OnRaceReconnected": (seats[v.seat] ||= {}).gone = false; break;
-      case "OnRaceStart": runRace(v); break;
+      case "OnRaceStart":
+        raceState.round = v.round || raceState.round;
+        mark(`${v.round || 1} 回目のスタート`);
+        if (me.kind === "r") {
+          $("myRank").textContent = "";
+          for (const e of Object.values(entrants)) { e.c = undefined; e.f = undefined; e.rank = undefined; }
+        }
+        if (me.kind === "r" && me.host) { $("race").textContent = `${v.round} 回目：コースの Kpm ${v.k}、${(v.startInMs / 1000).toFixed(1)} 秒後にスタート`; break; }
+        runRace(v);
+        break;
       case "OnRaceClosed":
       case "OnRaceLeft":
-        stopRace(); me.path = null; me.seat = 0;
+        stopRace(); me.path = null; me.seat = 0; me.kind = "";
         for (const k of Object.keys(seats)) delete seats[k];
+        for (const k of Object.keys(entrants)) delete entrants[k];
         break;
     }
     render();
@@ -145,6 +193,15 @@ function render() {
     return `<tr><td>${s}${d.me ? "（自分）" : ""}</td><td>${d.e || "-"}</td><td>${d.k ?? "-"}</td><td>${d.c ?? "-"}</td><td>${d.f || "-"}</td><td>${d.gone ? '<span class="ng">切れた</span>' : ""}</td></tr>`;
   }).join("");
   $("seats").innerHTML = "<tr><th>席</th><th>装備</th><th>Kpm</th><th>文字数</th><th>結果</th><th></th></tr>" + rows;
+
+  const ids = Object.keys(entrants).map(Number).sort((a, b) => a - b);
+  $("raceInfo").textContent = me.kind === "r"
+    ? `レースのへや　回：${raceState.round}　` + (me.host ? `参加 ${ids.filter((i) => !entrants[i].gone).length} 匹　${raceState.done}` : `許可：${raceState.admitted}　${raceState.hostAway ? "主催者が切れている（まってね）" : ""}`)
+    : "";
+  $("entrants").innerHTML = ids.length ? "<tr><th>番号</th><th>装備</th><th>Kpm</th><th>文字数</th><th>結果</th><th>順位</th><th></th></tr>" + ids.map((i) => {
+    const d = entrants[i];
+    return `<tr><td>${i}</td><td>${d.e || "-"}</td><td>${d.k ?? "-"}</td><td>${d.c ?? "-"}</td><td>${d.f || "-"}</td><td>${d.rank || "-"}</td><td>${d.gone ? '<span class="ng">切れた</span>' : ""}</td></tr>`;
+  }).join("") : "";
 }
 
 // スタートを受けたら、開始時刻に合わせて 60 秒走る（5 秒ごとに文字数を送り、最後に結果を送る）
@@ -164,15 +221,18 @@ function runRace(v) {
       $("race").textContent = `${elapsed} 秒：${count} 文字`;
       raceTimer = setTimeout(tick, 5000);
     } else {
-      window.raceSendFinalFromUnity(count, miss);
+      lastFinal = { count, miss };
+      if (!$("noAutoFinal").checked) window.raceSendFinalFromUnity(count, miss);
       seats[me.seat].f = `${count}（ミス ${miss}）`;
-      $("race").textContent = `おわり：${count} 文字、ミス ${miss}`;
+      $("race").textContent = `おわり：${count} 文字、ミス ${miss}` + ($("noAutoFinal").checked ? "（結果はまだ送っていない）" : "");
       raceTimer = null;
+      mark("時間切れ（結果を送った）");
     }
     render();
   }, Math.max(0, v.startInMs) + 5000);
 }
 function stopRace() { if (raceTimer) clearTimeout(raceTimer); raceTimer = null; }
+let lastFinal = null;
 
 // ------------------------------------------------------------
 // ログインと接続
@@ -193,14 +253,30 @@ window.raceConnectFromUnity = function () {
 $("btnConnect").onclick = () => window.raceConnectFromUnity();
 
 $("btnCreate").onclick = () => window.raceCreateRoomFromUnity($("code").value, $("odai").value, $("equip").value, Number($("kpm").value));
+$("btnCreateRace").onclick = () => window.raceCreateRoomFromUnity($("code").value, $("odai").value, $("equip").value, Number($("kpm").value), "r");
+$("btnFinal").onclick = () => {
+  if (!lastFinal) { alert("まだ時間切れになっていません"); return; }
+  window.raceSendFinalFromUnity(lastFinal.count, lastFinal.miss);
+  mark("結果を手で送った");
+};
 $("btnJoin").onclick = () => window.raceJoinRoomFromUnity($("code").value, $("equip").value, Number($("kpm").value));
 $("btnStart").onclick = () => window.raceStartFromUnity();
 $("btnLeave").onclick = () => window.raceLeaveFromUnity();
 
-// 受け取った量の目安（nettest と同じしくみ。暗号化などの余分は含まない）
-let recvBytes = 0, recvMsgs = 0;
+// 受け取った量の目安（暗号化などの余分は含まない）
+// 区切り（接続・入室・スタート・順位など）ごとに、その時点の量と前の区切りからの差を表に残す
+let recvBytes = 0, recvMsgs = 0, markBytes = 0;
+const marks = [];
+function mark(label) {
+  marks.push({ time: new Date().toLocaleTimeString(), label, total: recvBytes, diff: recvBytes - markBytes });
+  markBytes = recvBytes;
+  $("bytesTable").innerHTML = "<tr><th>時刻</th><th>区切り</th><th>その時点の受信量</th><th>前の区切りからの差</th></tr>" +
+    marks.map((m) => `<tr><td>${m.time}</td><td>${m.label}</td><td>${(m.total / 1024).toFixed(2)} KB</td><td>${(m.diff / 1024).toFixed(2)} KB</td></tr>`).join("");
+}
+$("btnBytesReset").onclick = () => { recvBytes = 0; recvMsgs = 0; markBytes = 0; marks.length = 0; $("bytesTable").innerHTML = ""; $("bytes").textContent = "受け取った量：0 KB"; };
 enableLogging((line) => {
-  const m = String(line).match(/from server:\s*(.*)$/i);
+  // from server：書き込みなどへの返事。handleServerMessage：サーバーから届くデータ（他の子の進み具合など）
+  const m = String(line).match(/(?:from server:|handleServerMessage)\s*(.*)$/i);
   if (m) { recvBytes += new TextEncoder().encode(m[1]).length; recvMsgs++; }
   $("bytes").textContent = `受け取った量：約 ${(recvBytes / 1024).toFixed(1)} KB（${recvMsgs} 通）`;
 }, false);
@@ -232,6 +308,12 @@ $("badLateJoin").onclick = () => need() && expectDenied("スタート後に席 3
   set(ref(db(), `${me.path}/m/3`), window.auth.currentUser.uid));
 $("badCnt").onclick = () => expectDenied("カウンターだけ増やす", () =>
   update(ref(db()), { "cnt/n": 999999 }));
+$("badRaceOther").onclick = () => need() && expectDenied("ほかの子の進み具合に書く", () =>
+  set(ref(db(), `${me.path}/rc/someone_else_uid`), { n: raceState.round || 1, c: 1, t: serverTimestamp() }));
+$("badRaceRa").onclick = () => need() && expectDenied("子どもが自分で許可を書く", () =>
+  set(ref(db(), `${me.path}/ra/${window.auth.currentUser.uid}`), { a: 1, z: "abcd" }));
+$("badRaceCnt").onclick = () => expectDenied("レースのカウンターだけ増やす", () =>
+  update(ref(db()), { "cntR/n": 999999 }));
 $("badBig").onclick = () => need() && expectDenied("文字数 99999 を送る", () =>
   set(ref(db(), `${me.path}/c/${me.seat}`), { c: 99999, t: serverTimestamp() }));
 
