@@ -268,7 +268,26 @@ public class RaceReception : MonoBehaviour
             SetMessage(RaceMessages.Get("badodai"));
             return;
         }
+        // レースの主催者（作った・戻ってきた）は観戦画面へ。対戦はこれまでどおりタイピング画面へ
+        if (race.IsRaceRoom && race.IsHost && Application.CanStreamedLevelBeLoaded(RaceView.SceneName))
+        {
+            GoToRaceView();
+            return;
+        }
+        if (race.IsRaceRoom && race.IsHost)
+        {
+            Debug.LogWarning($"RaceReception: {RaceView.SceneName} が Build Settings にないため、タイピング画面（仮の主催者の画面）へ移ります。");
+        }
         GoToTypingStage(odaiName);
+    }
+
+    private void GoToRaceView()
+    {
+        if (goNextScene) return;
+        goNextScene = true;
+        GameManager.isOnlineRace = false;   // 主催者は走らない（タイピング画面の対戦の処理は使わない）
+        GameManager.TypingDataPath = null;
+        SceneManager.LoadScene(RaceView.SceneName);
     }
 
     private void GoToTypingStage(string odaiName)

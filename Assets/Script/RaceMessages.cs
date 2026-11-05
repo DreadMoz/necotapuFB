@@ -56,6 +56,39 @@ public static class RaceMessages
     public const string RaceHostNext = "つぎの レースは スタートを おしてね";
     public const string RaceHostMax = "この へやの レースは おしまい";
 
+    // ---- レースの観戦画面（②-4） ----
+    public const string ViewPressStart = "「スタート」を おしてね（スペースキーでも はじまるよ）";
+    public const string ViewPressAgain = "つぎの レースは「もういちど」を おしてね";
+    public const string ViewWaitResult = "はしっているよ。けっかを まってね…";
+
+    /// <summary>観戦画面の上の行（例「あいことば 1234　さんか 38ひき　3かいめ　ゴール 5 / 38ひき　のこり 42びょう」）。</summary>
+    public static string ViewHeader(string code, int entrants, int round, int goals, int runners, int restSeconds)
+    {
+        string line = $"あいことば {code}　さんか {entrants}ひき";
+        if (round > 0) line += $"　{round}かいめ";
+        if (runners > 0) line += $"　ゴール {goals} / {runners}ひき";
+        if (restSeconds >= 0) line += $"　のこり {restSeconds}びょう";
+        return line;
+    }
+
+    /// <summary>観戦画面のカウントダウン（例「スタートまで 8」）。</summary>
+    public static string ViewCountdown(int seconds)
+    {
+        return $"スタートまで {seconds}";
+    }
+
+    /// <summary>上位 3 匹の発表（例「1位\n152たぷたぷ」）。順位の表示だけは隊長の決定で漢字を使う。</summary>
+    public static string Podium(int rank, int count)
+    {
+        return $"{rank}位\n{count}たぷたぷ";
+    }
+
+    /// <summary>観戦画面の 3D のねこの数（例「3Dの ねこ 20ひき」）。</summary>
+    public static string ViewShowCount(int n)
+    {
+        return $"3Dの ねこ {n}ひき";
+    }
+
     /// <summary>前の回との差（例「さっきより +12たぷたぷ」）。</summary>
     public static string CountDiff(int diff)
     {

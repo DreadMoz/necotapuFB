@@ -14,5 +14,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/0Scenes/TypingStage.unity
     guid: 96dfe08931b604909ac527a08379893a
+  - enabled: 1
+    path: Assets/0Scenes/RaceViewScene.unity
+    guid: 281b0411ce7934241a2a223f1ba57867
   m_configObjects:
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: d579169d021ab41a5acaed2fa93f36d1, type: 2}

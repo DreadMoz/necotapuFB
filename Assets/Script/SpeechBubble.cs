@@ -54,6 +54,8 @@ public class SpeechBubble : MonoBehaviour
         canvas = GetComponentInParent<Canvas>();
         if (label == null) label = GetComponentInChildren<TMP_Text>(true);
         graphics = GetComponentsInChildren<Graphic>(true);
+        // 吹き出しはクリックを受けない（奥の地形やボタンをクリックできるように）
+        foreach (Graphic g in graphics) g.raycastTarget = false;
         background = GetComponent<Image>();
         if (background != null) backgroundBaseAlpha = background.color.a;
         if (label != null)

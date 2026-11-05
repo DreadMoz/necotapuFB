@@ -47,7 +47,8 @@ public class OnlineRace : MonoBehaviour
     [SerializeField] private int editorRaceTotal = 38;          // にせの人数
     [SerializeField] private float editorRaceRankDelay = 3f;    // 時間切れから順位が届くまでの秒数（15 より大きくすると「順位なし」の確認）
     [SerializeField] private int editorRaceKpm = 150;           // エディタで走るときのコースの基準の Kpm（0 なら SaveData の値）
-    [SerializeField] private int editorRaceEntrants = 3;        // 主催者のとき、入ってくるにせの子どもの数
+    [Range(0, 40)] [SerializeField] private int editorRaceEntrants = 20;   // 主催者のとき、入ってくるにせの子どもの数（再生中に変えてよい。回の間に増減する）
+    [SerializeField] private float editorRaceEntrantInterval = 0.15f;   // にせの子どもが 1 匹ずつ入ってくる間隔（秒）
 
     /// <summary>エディタのにせの相手の結果の決め方。</summary>
     public enum EditorFakeResult { Random, Win, Lose, Same }
@@ -471,15 +472,19 @@ public class OnlineRace : MonoBehaviour
         StartAt = Time.realtimeSinceStartup + m.startInMs / 1000f;
         if (IsRaceRoom)
         {
-            Round = m.round;
-            // 主催者：参加者の数・結果・順位は回ごとに数え直す
-            foreach (var e in entrants.Values)
+            // 主催者：参加者の数・結果・順位は回ごとに数え直す。
+            // 主催者が戻ったときに届く「今の回」のスタートでは消さない（先に届いたその回の結果・順位を残す）
+            if (m.round != Round)
             {
-                e.count = 0;
-                e.hasFinal = false;
-                e.rank = 0;
-                e.total = 0;
+                foreach (var e in entrants.Values)
+                {
+                    e.count = 0;
+                    e.hasFinal = false;
+                    e.rank = 0;
+                    e.total = 0;
+                }
             }
+            Round = m.round;
         }
         RaceStarted?.Invoke();
     }
@@ -653,14 +658,9 @@ public class OnlineRace : MonoBehaviour
         yield return new WaitForSecondsRealtime(0.3f);
         if (race)
         {
-            // レースの主催者：にせの子どもが少しずつ入ってくる
+            // レースの主催者：にせの子どもは Update で Editor Race Entrants の数まで少しずつ入ってくる
             OnRaceCreated(JsonUtility.ToJson(new RoomMsg { code = code, seat = 0, odai = odai, host = true, kind = RaceKind }));
-            for (int i = 1; i <= editorRaceEntrants; i++)
-            {
-                yield return new WaitForSecondsRealtime(editorFakeDelay);
-                if (!InRoom) yield break;
-                OnRaceEntrant(JsonUtility.ToJson(new EntrantMsg { id = i, e = editorFakeEquip, k = editorFakeKpm - i * 10 }));
-            }
+            editorNextEntrantAt = Time.realtimeSinceStartup + editorFakeDelay;
             yield break;
         }
         OnRaceCreated(JsonUtility.ToJson(new RoomMsg { code = code, seat = 1, odai = odai, host = true }));
@@ -772,6 +772,51 @@ public class OnlineRace : MonoBehaviour
 
     // ---- レース ----
     private bool editorRaceRunning = false;
+    private float editorNextEntrantAt;
+
+    // レースの主催者：にせの子どもの数を Editor Race Entrants に合わせる（走っている間は変えない。通信はしない）。
+    // 増やすときは 1 匹ずつ入ってくる（切れていた子は戻る）。減らすときは番号の大きい子から切れる
+    void Update()
+    {
+        if (!InRoom || !IsRaceRoom || !IsHost || editorRaceRunning) return;
+        if (Time.realtimeSinceStartup < editorNextEntrantAt) return;
+        int want = Mathf.Clamp(editorRaceEntrants, 0, 40);
+        for (int id = 1; id <= want; id++)
+        {
+            if (entrants.TryGetValue(id, out EntrantInfo e) && !e.gone) continue;
+            if (e == null) OnRaceEntrant(JsonUtility.ToJson(new EntrantMsg { id = id, e = EditorRandomEquip(), k = UnityEngine.Random.Range(40, 220) }));
+            else OnRaceEntrantBack(JsonUtility.ToJson(new EntrantIdMsg { id = id }));
+            editorNextEntrantAt = Time.realtimeSinceStartup + editorRaceEntrantInterval;
+            return;
+        }
+        foreach (var e in new List<EntrantInfo>(entrants.Values))
+        {
+            if (e.id > want && !e.gone) OnRaceEntrantGone(JsonUtility.ToJson(new EntrantIdMsg { id = e.id }));
+        }
+    }
+
+    // にせの子どもの装備（体・手・頭・メガネをいろいろに。見分けやすいように）
+    private static string EditorRandomEquip()
+    {
+        int[] hands = { 0, 1, 2, 3, 4, 5, 6 };
+        int[] heads = { 0, 0, 151, 152, 153, 154, 155, 156 };
+        int[] glasses = { 0, 0, 0, 121, 125, 130 };
+        int[] v = new int[8];
+        v[eq.RightHand] = hands[UnityEngine.Random.Range(0, hands.Length)];
+        v[eq.Head] = heads[UnityEngine.Random.Range(0, heads.Length)];
+        v[eq.Glasses] = glasses[UnityEngine.Random.Range(0, glasses.Length)];
+        v[eq.CatBody] = UnityEngine.Random.Range(201, 210);
+        v[eq.BackpackType] = (UnityEngine.Random.value < 0.2f) ? 25 : 0;
+        return string.Join(",", v);
+    }
+
+    [ContextMenu("レース（主催者）：今の回のスタートがもう一度届く（主催者が戻ったときの確認）")]
+    private void EditorResendStart()
+    {
+        if (!InRoom || !IsRaceRoom || !IsHost || Round <= 0) return;
+        int inMs = Mathf.RoundToInt((StartAt - Time.realtimeSinceStartup) * 1000f);
+        OnRaceStart(JsonUtility.ToJson(new StartMsg { seed = StartSeed, k = StartKpm, startInMs = inMs, round = Round }));
+    }
 
     // レースの主催者のスタート（netrace.js の startRaceRound と同じ確かめ方）
     private IEnumerator EditorRaceHostStart()
