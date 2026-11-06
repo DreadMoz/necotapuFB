@@ -669,12 +669,34 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    // ウィンドウの外をクリックしたか（UI の上と、正面を向かせる自分のねこのクリックは除く）
+    private static readonly List<RaycastResult> uiHits = new List<RaycastResult>();
+
+    /// <summary>
+    /// マウスまたは指が UI の上にあるか。
+    /// IsPointerOverGameObject() はマウスしか見ないので、タッチのときは指の位置で UI を調べる。
+    /// </summary>
+    public static bool IsPointerOverUI()
+    {
+        EventSystem es = EventSystem.current;
+        if (es == null) return false;
+        if (Input.touchCount == 0) return es.IsPointerOverGameObject();
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            uiHits.Clear();
+            es.RaycastAll(new PointerEventData(es) { position = Input.GetTouch(i).position }, uiHits);
+            if (uiHits.Count > 0) return true;
+        }
+        return false;
+    }
+
+    // ウィンドウの外をクリックしたか（UI の上と、正面を向かせる自分のねこのクリックは除く）。
+    // タイピング練習場とショップは、ランキング・インベントリを自動で開いているので閉じない
     private bool IsOutsideClick()
     {
         if (!Input.GetMouseButtonDown(0) || dragging) return false;
+        if (typingRoom.activeSelf || shopRoom.activeSelf) return false;
         if (!inventory.activeSelf && !ranking.activeSelf) return false;
-        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return false;
+        if (IsPointerOverUI()) return false;
         Camera cam = Camera.main;
         if (cam != null && Physics.Raycast(cam.ScreenPointToRay(Input.mousePosition), out RaycastHit hit, 100f)
             && hit.collider.GetComponent<Player>() != null) return false;

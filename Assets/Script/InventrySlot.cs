@@ -162,8 +162,8 @@ public class InventrySlot : MonoBehaviour, IBeginDragHandler, IDragHandler, IDro
         // 既に他のアイテムを掴んでいる（他の指でドラッグ中など）場合は無視する
         if (hand.IsHavingItem()) return;
 
+        if (MyItem == null) return;     // 空の枠はドラッグしない（dragging を立てると戻らない）
         gm.dragging = true;
-        if (MyItem == null) return;
 
         // アイテムのイメージを複製
         draggingObj = Instantiate(itemImageObj, canvasTransform);
@@ -280,6 +280,24 @@ public class InventrySlot : MonoBehaviour, IBeginDragHandler, IDragHandler, IDro
     }
 
     public void OnEndDrag(PointerEventData eventData)
+    {
+        FinishDrag();
+    }
+
+    // ドラッグ中にウィンドウが閉じたときは OnEndDrag が来ないので、ここで片付ける
+    private void OnDisable()
+    {
+        FinishDrag();
+    }
+
+    // 指を離すのと同時に別の指でタップすると OnEndDrag が来ないことがある（タッチの番号が使い回されるため）。
+    // どの指もマウスも離れているのに掴んだままなら片付ける。EventSystem の処理のあとになるよう LateUpdate で見る
+    private void LateUpdate()
+    {
+        if (draggingObj != null && Input.touchCount == 0 && !Input.GetMouseButton(0)) FinishDrag();
+    }
+
+    private void FinishDrag()
     {
         if (draggingObj == null) return; // OnBeginDragで弾かれた場合は無視
 

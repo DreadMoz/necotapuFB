@@ -358,7 +358,7 @@ public class Player : MonoBehaviour
             if (Input.GetMouseButtonDown(0))
             {
                 // UI上のクリックでなければ
-                if (!EventSystem.current.IsPointerOverGameObject())
+                if (!GameManager.IsPointerOverUI())
                 {
                     RaycastHit hit;
                     if (Physics.Raycast(Camera.main.ScreenPointToRay(Input.mousePosition), out hit, 100))
@@ -374,7 +374,7 @@ public class Player : MonoBehaviour
         else
         {
             // UI要素上でマウスカーソルがある場合は操作しない
-            if (EventSystem.current.IsPointerOverGameObject())
+            if (GameManager.IsPointerOverUI())
             {
                 return;
             }
