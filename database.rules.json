@@ -46,6 +46,21 @@
       }
     },
 
+    "ev": {
+      "$id": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && root.child('cfg').child('evAdmins').child(auth.uid).val() == true",
+        "e": {
+          "$div": {
+            ".indexOn": ["s"]
+          }
+        }
+      }
+    },
+
+    "evl": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && root.child('cfg').child('evAdmins').child(auth.uid).val() == true"
+    },
+
     "r": {
       "$p": {
         "$code": {

@@ -86,6 +86,16 @@
     </div>
     </div>
 
+    <!-- イベント用：端末の登録（?ev=join&id=... で開いたときだけ出す） -->
+    <div id="ev-join-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:300; justify-content:center; align-items:center;">
+        <div style="background:#fff; padding:30px 40px; border-radius:15px; text-align:center; max-width:480px; width:90%;">
+            <h2 style="margin-top:0; color:#333;">イベントの たんまつ とうろく</h2>
+            <div id="ev-join-text" style="color:#555; font-size:18px; margin-bottom:10px;">じゅんびしています…</div>
+            <div id="ev-join-pin" style="font-size:72px; font-weight:bold; letter-spacing:12px; color:#333;"></div>
+            <button id="ev-join-close" style="display:none; margin-top:15px; padding:10px 30px; border:none; border-radius:5px; background:#4285F4; color:#fff; font-size:16px; cursor:pointer;">とじる</button>
+        </div>
+    </div>
+
     <footer id="site-seo-footer" lang="ja">
         <p class="seo-placeholder">（せつめい！)</p>
         <h1>ねこたぷ - 楽しく学べるタイピングれんしゅうアプリ</h1>
@@ -584,7 +594,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
         import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
         import { getFirestore, collection, doc, setDoc, getDoc, getDocs, serverTimestamp, query, orderBy, limit, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
+        import { getFunctions, httpsCallable, connectFunctionsEmulator } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
 
         // Firebase設定（設定テンプレートから読み込み）
         let firebaseConfig = null;
@@ -886,6 +896,7 @@
                 setupAuthStateListener();
 
                 addLog("✅ Firebase初期化完了");
+                startEventJoinIfRequested();
                 addLog("認証システム準備完了");
             } catch (error) {
                 addLog(`❌ Firebase初期化失敗: ${error.message}`);
@@ -1496,6 +1507,90 @@
                 }
             }
         });
+
+
+        //######################################################
+        // イベント用ランキング：端末の登録
+        // - ?ev=join&id=<イベントID> で開くと、4 けたの番号を出して主催者の承認を待つ。
+        // - 承認されたら通行証（tid と tok）を localStorage の EV_PASS_KEY に保存する。
+        // - 関数は functions/index.js の evJoin / evJoinStatus（region は asia-northeast1）。
+        //######################################################
+        const EV_PASS_KEY = "necotapu_ev";
+        const EV_REGION = "asia-northeast1";
+        const EV_POLL_MS = 3000;
+        const EV_PEND_MS = 10 * 60 * 1000;   // functions/index.js の EV_PEND_MS と合わせる
+
+        function getEventFunctions() {
+            const fns = getFunctions(window.app, EV_REGION);
+            if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+                connectFunctionsEmulator(fns, "127.0.0.1", 5001);
+            }
+            return fns;
+        }
+
+        async function startEventJoinIfRequested() {
+            const params = new URLSearchParams(location.search);
+            if (params.get("ev") !== "join") return;
+            const evId = params.get("id") || "";
+
+            const overlay = document.getElementById("ev-join-overlay");
+            const text = document.getElementById("ev-join-text");
+            const pinBox = document.getElementById("ev-join-pin");
+            const closeBtn = document.getElementById("ev-join-close");
+            overlay.style.display = "flex";
+            const finish = (msg) => {
+                text.textContent = msg;
+                pinBox.textContent = "";
+                closeBtn.style.display = "inline-block";
+                // もう一度読み込んだときに登録をくり返さないように、URL から登録用の指定を消す
+                history.replaceState(null, "", location.pathname);
+            };
+            closeBtn.onclick = () => { overlay.style.display = "none"; };
+
+            const fns = getEventFunctions();
+            const evJoin = httpsCallable(fns, "evJoin");
+            const evJoinStatus = httpsCallable(fns, "evJoinStatus");
+            const joinMessages = {
+                nojoin: "いまは とうろく できません。かかりの人に つたえてね。",
+                full: "とうろくを まっている たんまつが いっぱいです。かかりの人に つたえてね。",
+                noevent: "イベントが みつかりません。URL を たしかめてね。",
+            };
+
+            let join;
+            try {
+                join = (await evJoin({ id: evId })).data;
+            } catch (e) {
+                addLog(`❌ evJoin 失敗: ${e.message}`);
+                finish("つながりません。インターネットを たしかめて、もういちど ひらいてね。");
+                return;
+            }
+            if (!join.ok) {
+                finish(joinMessages[join.code] || `とうろく できませんでした（${join.code}）`);
+                return;
+            }
+            text.textContent = "この ばんごうを かかりの人に つたえてね";
+            pinBox.textContent = join.pin;
+
+            const startedAt = Date.now();
+            while (Date.now() - startedAt < EV_PEND_MS) {
+                await new Promise(r => setTimeout(r, EV_POLL_MS));
+                let st;
+                try {
+                    st = (await evJoinStatus({ id: evId, pairId: join.pairId })).data;
+                } catch (e) {
+                    addLog(`⚠️ evJoinStatus 失敗（再試行します）: ${e.message}`);
+                    continue;
+                }
+                if (st.ok && st.state === "ok") {
+                    localStorage.setItem(EV_PASS_KEY, JSON.stringify({ id: evId, tid: st.tid, tok: st.tok, label: st.label }));
+                    addLog(`✅ イベントの端末として登録しました（${st.label}）`);
+                    finish(`とうろく できたよ（${st.label}）`);
+                    return;
+                }
+                if (!st.ok || st.state === "gone") break;
+            }
+            finish("じかんぎれです。もういちど ひらいてね。");
+        }
 
       </script>
   </body>

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ねこたぷ イベント管理</title>
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 16px; background: #f4f1ea; color: #333; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  section { background: #fff; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  button { padding: 6px 12px; margin: 2px; border: 1px solid #aaa; border-radius: 4px; background: #fafafa; cursor: pointer; }
+  button.main { background: #4285F4; color: #fff; border-color: #4285F4; }
+  button.danger { background: #d9534f; color: #fff; border-color: #d9534f; }
+  input, select { padding: 5px; margin: 2px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; font-size: 14px; }
+  .muted { color: #888; font-size: 13px; }
+  .state { font-weight: bold; }
+  .late { color: #c60; }
+  .hidden { display: none; }
+  #msg { position: fixed; bottom: 12px; right: 12px; background: #333; color: #fff; padding: 8px 14px; border-radius: 6px; display: none; }
+  .divs { display: flex; gap: 16px; flex-wrap: wrap; }
+  .divs > div { flex: 1; min-width: 320px; }
+  code { background: #eee; padding: 2px 4px; user-select: all; }
+</style>
+</head>
+<body>
+<h1>ねこたぷ イベント管理</h1>
+
+<section id="sec-login">
+  <div id="login-out">
+    <button class="main" id="btn-login">Google でログイン</button>
+  </div>
+  <div id="login-in" class="hidden">
+    <span id="login-name"></span>
+    <span class="muted">uid: <code id="login-uid"></code></span>
+    <button id="btn-logout">ログアウト</button>
+    <div id="not-admin" class="hidden" style="color:#c00;">主催者として登録されていません。上の uid を cfg/evAdmins に登録してください。</div>
+  </div>
+</section>
+
+<div id="admin-area" class="hidden">
+  <section>
+    <h2>イベント</h2>
+    <select id="ev-select"></select>
+    <span class="muted">または</span>
+    <input id="ev-new-name" placeholder="新しいイベントの名前" size="24">
+    <button id="btn-create">作る</button>
+  </section>
+
+  <div id="ev-area" class="hidden">
+    <section>
+      <h2 id="ev-title"></h2>
+      <div>状態：<span class="state" id="ev-state"></span> <span class="muted" id="ev-close"></span></div>
+      <div style="margin-top:6px;">
+        終了予定 <input type="datetime-local" id="ev-closeAt">
+        <button class="main" id="btn-open">受付を開始</button>
+        <button id="btn-close">受付を終了</button>
+      </div>
+      <div style="margin-top:10px;">
+        <button class="danger" id="btn-end">イベント終了（全端末の通行証を無効にする）</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>端末の登録</h2>
+      <div>
+        登録受付：<span class="state" id="join-state"></span>
+        <button id="btn-join-on">ON</button>
+        <button id="btn-join-off">OFF</button>
+        <button id="btn-clear-pend">登録待ちを全部消す</button>
+      </div>
+      <div class="muted">登録用の URL：<code id="join-url"></code></div>
+      <h3 style="font-size:14px;">登録待ち</h3>
+      <table><thead><tr><th>番号</th><th>待ち時間</th><th>名前</th><th></th></tr></thead><tbody id="pend-list"></tbody></table>
+      <h3 style="font-size:14px;">登録済みの端末</h3>
+      <table><thead><tr><th>名前</th><th>登録</th><th>最後の送信</th><th></th></tr></thead><tbody id="term-list"></tbody></table>
+    </section>
+
+    <section>
+      <h2>記録 <span class="muted" id="rec-count"></span></h2>
+      <div class="late" id="late-count"></div>
+      <div class="divs">
+        <div><h3 style="font-size:14px;">小学生</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-s"></tbody></table></div>
+        <div><h3 style="font-size:14px;">中学生以上</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-j"></tbody></table></div>
+      </div>
+      <div class="muted">上位 30 件を表示しています。</div>
+    </section>
+  </div>
+</div>
+
+<div id="msg"></div>
+
+<script type="module">
+// イベント用ランキングの管理ページ（主催者用）
+// - 設計は 設計_イベント.md、関数は functions/index.js の ev* を参照。
+// - 読み取りは RTDB を直接読む（ルールで cfg/evAdmins の人だけ）。書き込みはすべて evAdmin 関数で行う。
+// - localhost で開いたときはエミュレータに接続する。
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getDatabase, ref, onValue, off, connectDatabaseEmulator } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+import { getFunctions, httpsCallable, connectFunctionsEmulator } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
+
+const DB_URL = "https://necotapufb-default-rtdb.asia-southeast1.firebasedatabase.app";
+const REGION = "asia-northeast1";
+const SHOW_MAX = 30;
+const LATE_MS = 15 * 60 * 1000;   // functions/index.js の EV_LATE_MS と合わせる
+const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+
+const $ = id => document.getElementById(id);
+
+// Firebase の設定は Hosting の予約 URL から読む（ファイルに書かない）
+const config = await (await fetch("/__/firebase/init.json")).json();
+config.databaseURL = DB_URL;
+const app = initializeApp(config);
+const auth = getAuth(app);
+const rdb = getDatabase(app);
+const fns = getFunctions(app, REGION);
+if (isLocal) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectDatabaseEmulator(rdb, "127.0.0.1", 9000);
+  connectFunctionsEmulator(fns, "127.0.0.1", 5001);
+}
+const evAdmin = httpsCallable(fns, "evAdmin");
+
+let curId = null;
+let curRef = null;
+let curData = null;
+let listRef = null;
+
+function toast(text) {
+  const m = $("msg");
+  m.textContent = text;
+  m.style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { m.style.display = "none"; }, 3000);
+}
+
+function fmtTime(ms) {
+  if (!ms) return "-";
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+const CODE_TEXT = {
+  bad: "入力が正しくありません。", noevent: "イベントがありません。", ended: "イベントは終了しています。",
+  nopin: "その番号の登録待ちがありません（10 分で期限切れになります）。", norec: "記録がありません。",
+};
+
+async function adminCall(params, okText) {
+  try {
+    const res = (await evAdmin(params)).data;
+    if (!res.ok) { toast(CODE_TEXT[res.code] || `失敗しました（${res.code}）`); return null; }
+    if (okText) toast(okText);
+    return res;
+  } catch (e) {
+    toast(`エラー：${e.message}`);
+    return null;
+  }
+}
+
+// ---- ログイン ----
+$("btn-login").onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(e => toast(e.message));
+$("btn-logout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  $("login-out").classList.toggle("hidden", !!user);
+  $("login-in").classList.toggle("hidden", !user);
+  $("admin-area").classList.add("hidden");
+  $("not-admin").classList.add("hidden");
+  if (listRef) { off(listRef); listRef = null; }
+  selectEvent(null);
+  if (!user) return;
+  $("login-name").textContent = user.email || user.displayName || "";
+  $("login-uid").textContent = user.uid;
+  listRef = ref(rdb, "evl");
+  onValue(listRef, snap => {
+    $("admin-area").classList.remove("hidden");
+    renderEventList(snap.val() || {});
+  }, () => {
+    $("not-admin").classList.remove("hidden");
+  });
+});
+
+// ---- イベントの選択と作成 ----
+function renderEventList(list) {
+  const sel = $("ev-select");
+  const ids = Object.keys(list).sort((a, b) => (list[b].t || 0) - (list[a].t || 0));
+  sel.innerHTML = `<option value="">（えらぶ）</option>` +
+    ids.map(id => `<option value="${esc(id)}">${esc(list[id].name)}（${fmtTime(list[id].t)}）</option>`).join("");
+  if (curId && ids.includes(curId)) sel.value = curId;
+}
+
+$("ev-select").onchange = e => selectEvent(e.target.value || null);
+
+$("btn-create").onclick = async () => {
+  const name = $("ev-new-name").value.trim();
+  if (!name) { toast("名前を入れてください。"); return; }
+  const res = await adminCall({ op: "create", name }, "イベントを作りました。");
+  if (res) { $("ev-new-name").value = ""; selectEvent(res.id); }
+};
+
+function selectEvent(id) {
+  if (curRef) { off(curRef); curRef = null; }
+  curId = id;
+  curData = null;
+  $("ev-area").classList.toggle("hidden", !id);
+  if (!id) return;
+  $("ev-select").value = id;
+  $("join-url").textContent = `${location.origin}/?ev=join&id=${id}`;
+  curRef = ref(rdb, `ev/${id}`);
+  onValue(curRef, snap => { curData = snap.val() || {}; render(); }, e => toast(e.message));
+}
+
+// ---- 表示 ----
+function acceptState(info, now) {
+  if (!info || info.ended) return "終了";
+  const closeTime = info.open ? (info.closeAt || 0) : (info.closedAt || 0);
+  if (info.open && now < closeTime) return "受付中";
+  if (closeTime > 0 && now >= closeTime && now < closeTime + LATE_MS) return "受付終了（送り直しの猶予中）";
+  return "受付していない";
+}
+
+function render() {
+  if (!curData) return;
+  const now = Date.now();
+  const info = curData.info || {};
+  $("ev-title").textContent = `${info.name || ""}（ID：${curId}）`;
+  $("ev-state").textContent = acceptState(info, now);
+  $("ev-close").textContent = info.open ? `終了予定 ${fmtTime(info.closeAt)}` : (info.closedAt ? `終了 ${fmtTime(info.closedAt)}` : "");
+  $("join-state").textContent = info.join ? "ON" : "OFF";
+  for (const id of ["btn-open", "btn-close", "btn-end", "btn-join-on", "btn-join-off"]) $(id).disabled = !!info.ended;
+
+  const terms = curData.term || {};
+  const pend = curData.pend || {};
+  // 入力中の端末名は、描き直しても消えないように残す
+  const typed = {};
+  document.querySelectorAll("#pend-list input").forEach(i => { typed[i.id] = i.value; });
+  $("pend-list").innerHTML = Object.entries(pend)
+    .filter(([, p]) => p && !p.tok && now - p.t < 10 * 60 * 1000)
+    .sort((a, b) => a[1].t - b[1].t)
+    .map(([, p]) => `<tr><td><b style="font-size:18px;">${esc(p.code)}</b></td><td>${Math.floor((now - p.t) / 1000)} 秒</td>` +
+      `<td><input size="8" id="lbl-${esc(p.code)}" value="${esc(typed[`lbl-${p.code}`] ?? `${Object.keys(terms).length + 1}ばん`)}"></td>` +
+      `<td><button class="main" data-approve="${esc(p.code)}">承認</button></td></tr>`).join("") ||
+    `<tr><td colspan="4" class="muted">なし</td></tr>`;
+  $("term-list").innerHTML = Object.entries(terms)
+    .sort((a, b) => a[1].t - b[1].t)
+    .map(([tid, t]) => `<tr><td>${esc(t.label)}</td><td>${fmtTime(t.t)}</td><td>${fmtTime(t.last)}</td>` +
+      `<td><button class="danger" data-revoke="${esc(tid)}">取り消す</button></td></tr>`).join("") ||
+    `<tr><td colspan="4" class="muted">なし</td></tr>`;
+
+  const e = curData.e || {};
+  let total = 0, late = 0;
+  for (const div of ["s", "j"]) {
+    const recs = Object.entries(e[div] || {}).map(([rid, r]) => Object.assign({ rid }, r));
+    total += recs.length;
+    late += recs.filter(r => r.late).length;
+    recs.sort((a, b) => b.s - a.s);
+    $(`rec-${div}`).innerHTML = recs.slice(0, SHOW_MAX).map((r, i) =>
+      `<tr${r.late ? ' class="late"' : ""}><td>${i + 1}</td><td>${r.k}</td><td>${esc(r.n) || '<span class="muted">-</span>'}</td>` +
+      `<td>${fmtTime(r.t)}${r.late ? "（あとから）" : ""}</td><td>${esc((terms[r.m] || {}).label || "")}</td>` +
+      `<td>${r.n ? `<button data-delname="${div}/${esc(r.rid)}">名前を消す</button>` : ""}` +
+      `<button class="danger" data-delrec="${div}/${esc(r.rid)}">記録を消す</button></td></tr>`).join("") ||
+      `<tr><td colspan="6" class="muted">なし</td></tr>`;
+  }
+  $("rec-count").textContent = `（全部で ${total} 件）`;
+  $("late-count").textContent = late ? `あとから届いた記録 ${late} 件` : "";
+}
+setInterval(render, 5000); // 待ち時間・受付状態の表示を更新する
+
+// ---- 操作 ----
+document.body.addEventListener("click", async ev => {
+  const b = ev.target.closest("button");
+  if (!b || !curId) return;
+  if (b.dataset.approve) {
+    const pin = b.dataset.approve;
+    const label = ($(`lbl-${pin}`) || {}).value || "";
+    await adminCall({ op: "approve", id: curId, pin, label }, `${label} を承認しました。`);
+  } else if (b.dataset.revoke) {
+    if (confirm("この端末の通行証を取り消しますか？")) await adminCall({ op: "revoke", id: curId, tid: b.dataset.revoke }, "取り消しました。");
+  } else if (b.dataset.delname) {
+    const [div, rid] = b.dataset.delname.split("/");
+    if (confirm("名前を消しますか？")) await adminCall({ op: "delName", id: curId, div, rid }, "名前を消しました。");
+  } else if (b.dataset.delrec) {
+    const [div, rid] = b.dataset.delrec.split("/");
+    if (confirm("記録を消しますか？（元に戻せません）")) await adminCall({ op: "delRec", id: curId, div, rid }, "記録を消しました。");
+  }
+});
+
+// 終了予定の初期値：きょうの 17:00（過ぎていたら 1 時間後）
+function defaultCloseAt() {
+  const d = new Date();
+  d.setHours(17, 0, 0, 0);
+  if (d.getTime() <= Date.now()) d.setTime(Date.now() + 3600000);
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+$("ev-closeAt").value = defaultCloseAt();
+
+$("btn-open").onclick = async () => {
+  const closeAt = new Date($("ev-closeAt").value).getTime();
+  if (!closeAt) { toast("終了予定を入れてください。"); return; }
+  await adminCall({ op: "open", id: curId, closeAt }, "受付を開始しました。");
+};
+$("btn-close").onclick = () => adminCall({ op: "close", id: curId }, "受付を終了しました。");
+$("btn-join-on").onclick = () => adminCall({ op: "setJoin", id: curId, on: true }, "登録受付を ON にしました。");
+$("btn-join-off").onclick = () => adminCall({ op: "setJoin", id: curId, on: false }, "登録受付を OFF にしました。");
+$("btn-clear-pend").onclick = () => adminCall({ op: "clearPend", id: curId }, "登録待ちを消しました。");
+$("btn-end").onclick = async () => {
+  if (!confirm("イベントを終了します。全端末の通行証が無効になり、もう記録を受け付けません。よろしいですか？")) return;
+  await adminCall({ op: "end", id: curId }, "イベントを終了しました。");
+};
+</script>
+</body>
+</html>
