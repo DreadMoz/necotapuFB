@@ -19,6 +19,36 @@
   .muted { color: #888; font-size: 13px; }
   .state { font-weight: bold; }
   .late { color: #c60; }
+  /* ---- ランキング表示（会場のモニタ用） ---- */
+  #board { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; padding: 2vh 3vw; box-sizing: border-box;
+    background: linear-gradient(180deg, #bfe6ff 0%, #fff6dc 100%); color: #4a3320; font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif; }
+  #board.on { display: flex; }
+  #board .top { display: flex; align-items: baseline; justify-content: space-between; gap: 2vw; }
+  #board .ttl { font-size: 5vh; font-weight: bold; }
+  #board .sub { font-size: 3.2vh; font-weight: bold; }
+  #board .stt { display: inline-block; padding: 0.3vh 1.4vw; border-radius: 3vh; background: #4caf50; color: #fff; margin-left: 1vw; }
+  #board .stt.closed { background: #e0574f; }
+  #board .cols { flex: 1; display: flex; gap: 2vw; margin-top: 1.5vh; min-height: 0; }
+  #board .col { flex: 1; display: flex; flex-direction: column; background: rgba(255,255,255,0.75); border-radius: 2vh; padding: 1.5vh 1vw; min-width: 0; }
+  #board .col h2 { font-size: 4vh; text-align: center; margin: 0 0 1vh; display: flex; align-items: center; justify-content: center; gap: 1vw; }
+  #board .col h2 img.neco { height: 6vh; width: auto; }
+  #board .rows { flex: 1; display: flex; flex-direction: column; gap: 0.8vh; min-height: 0; }
+  #board .row { flex: 1; display: flex; align-items: center; gap: 1vw; padding: 0 1vw; border-radius: 1.5vh; background: #fff; font-size: 3.4vh; min-height: 0; }
+  #board .row .rk { min-width: 5vw; white-space: nowrap; flex-shrink: 0; font-weight: bold; text-align: right; }
+  #board .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #board .row .kp { font-weight: bold; text-align: right; white-space: nowrap; flex-shrink: 0; }
+  #board .row .kp small { font-size: 0.45em; font-weight: normal; }
+  #board .row.r1, #board .row.r2, #board .row.r3 { flex: 1.5; font-size: 5.2vh; font-weight: bold; }
+  #board .row.r1 { background: #ffe58a; border: 0.5vh solid #e6b800; }
+  #board .row.r2 { background: #e6eaee; border: 0.5vh solid #a9b2bb; }
+  #board .row.r3 { background: #f3d2b0; border: 0.5vh solid #c98b4f; }
+  #board .row.empty { color: #aaa; }
+  #board .none { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 4vh; color: #8a7a68; }
+  #board .row.glow { animation: glow 0.7s ease-in-out 6; }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,170,0,0); } 50% { box-shadow: 0 0 4vh 1.5vh rgba(255,170,0,0.95); background: #fff3b0; } }
+  #board .ctl { position: fixed; left: 0.8vw; bottom: 0.8vh; opacity: 0.55; }
+  #board .ctl:hover { opacity: 1; }
+  #board .ctl button { font-size: 14px; }
   .hidden { display: none; }
   #msg { position: fixed; bottom: 12px; right: 12px; background: #333; color: #fff; padding: 8px 14px; border-radius: 6px; display: none; }
   .divs { display: flex; gap: 16px; flex-wrap: wrap; }
@@ -60,6 +90,9 @@
         <button id="btn-close">受付を終了</button>
       </div>
       <div style="margin-top:10px;">
+        <button class="main" id="btn-board">ランキング表示（全画面）</button>
+      </div>
+      <div style="margin-top:10px;">
         <button class="danger" id="btn-end">イベント終了（全端末の通行証を無効にする）</button>
       </div>
     </section>
@@ -88,6 +121,22 @@
       </div>
       <div class="muted">上位 30 件を表示しています。</div>
     </section>
+  </div>
+</div>
+
+<div id="board">
+  <div class="top">
+    <div class="ttl" id="bd-title"></div>
+    <div class="sub"><span id="bd-count"></span><span class="stt" id="bd-state"></span></div>
+  </div>
+  <div class="cols">
+    <div class="col"><h2><img class="neco" src="event-neco.png" alt="">小学生の部</h2><div class="rows" id="bd-s"></div></div>
+    <div class="col"><h2><img class="neco" src="event-neco.png" alt="">中学生以上の部</h2><div class="rows" id="bd-j"></div></div>
+  </div>
+  <div class="ctl">
+    <button id="bd-back">もどる</button>
+    <button id="bd-all" disabled>通し</button>
+    <button id="bd-today">きょう</button>
   </div>
 </div>
 
@@ -210,6 +259,7 @@ function selectEvent(id) {
   if (curRef) { off(curRef); curRef = null; }
   curId = id;
   curData = null;
+  if (boardOn) setBoard(false);
   $("ev-area").classList.toggle("hidden", !id);
   if (!id) return;
   $("ev-select").value = id;
@@ -271,8 +321,96 @@ function render() {
   }
   $("rec-count").textContent = `（全部で ${total} 件）`;
   $("late-count").textContent = late ? `あとから届いた記録 ${late} 件` : "";
+  renderBoard();
 }
-setInterval(render, 5000); // 待ち時間・受付状態の表示を更新する
+setInterval(render, 5000);
+
+// ---- ランキング表示（会場のモニタ用） ----
+// 管理モードで受け取っている ev/{id}/e をそのまま使う（RTDB の読み取りは増やさない）。
+const BOARD_MAX = 10;
+const GLOW_MS = 4000;
+let boardOn = false;
+let boardToday = false;     // false＝通し、true＝きょう
+let seenRids = null;        // 表示済みの記録。null のあいだは最初の描画（光らせない）
+const boardSig = {};        // 部門ごとの描画内容（変化の検出用）
+const glowUntil = {};       // rid → 光らせる終わりの時刻
+let wakeLock = null;
+
+function jstToday() {
+  const d = new Date(Date.now() + 9 * 3600 * 1000);
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+}
+
+async function requestWake() {
+  try {
+    if (boardOn && "wakeLock" in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch (e) { wakeLock = null; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") requestWake(); });
+
+function setBoard(on) {
+  boardOn = on;
+  $("board").classList.toggle("on", on);
+  if (on) {
+    seenRids = null;
+    boardSig.s = boardSig.j = null;
+    requestWake();
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    renderBoard();
+  } else {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  }
+}
+
+function renderBoard() {
+  if (!boardOn || !curData) return;
+  const now = Date.now();
+  const info = curData.info || {};
+  const e = curData.e || {};
+  const today = jstToday();
+  const firstDraw = seenRids === null;
+  if (firstDraw) seenRids = new Set();
+  let count = 0;
+  for (const div of ["s", "j"]) {
+    const recs = Object.entries(e[div] || {}).map(([rid, r]) => Object.assign({ rid }, r))
+      .filter(r => r && r.k > 0 && (!boardToday || r.d === today));
+    count += recs.length;
+    recs.sort((a, b) => b.s - a.s);
+    const top = recs.slice(0, BOARD_MAX);
+    for (const r of top) {
+      if (!seenRids.has(r.rid) && !firstDraw) glowUntil[r.rid] = now + GLOW_MS;
+    }
+    for (const r of recs) seenRids.add(r.rid);
+    // 2 秒ごとの再描画でアニメーションが最初からやり直しにならないよう、内容が変わったときだけ描き直す
+    const html = top.length ? top.map((r, i) =>
+      `<div class="row r${i + 1}${glowUntil[r.rid] > now ? " glow" : ""}"><span class="rk">${i + 1}位</span>` +
+      `<span class="nm">${esc(r.n) || "ななしのねこ"}</span><span class="kp">${r.k} <small>たぷたぷ</small></span></div>`).join("")
+      : `<div class="none">まだ きろくが ないよ</div>`;
+    const sig = html.replace(/ glow/g, "") + top.map(r => glowUntil[r.rid] > now ? "g" : "").join("");
+    if (boardSig[div] !== sig) { boardSig[div] = sig; $(`bd-${div}`).innerHTML = html; }
+  }
+  $("bd-title").textContent = `🐾 ${info.name || ""}`;
+  $("bd-count").textContent = `さんか ${count}人${boardToday ? "（きょう）" : ""}`;
+  const st = acceptState(info, now);
+  const open = st === "受付中";
+  $("bd-state").textContent = open ? "うけつけ中" : "しめきり";
+  $("bd-state").classList.toggle("closed", !open);
+  $("bd-all").disabled = !boardToday;
+  $("bd-today").disabled = boardToday;
+}
+
+$("btn-board").onclick = () => setBoard(true);
+$("bd-back").onclick = () => setBoard(false);
+$("bd-all").onclick = () => { boardToday = false; renderBoard(); };
+$("bd-today").onclick = () => { boardToday = true; renderBoard(); };
+document.addEventListener("keydown", ev => { if (ev.key === "Escape" && boardOn) setBoard(false); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && boardOn) setBoard(false); });
+setInterval(renderBoard, 2000);   // 光りの終了と、日付・受付状態の更新（通信はしない）
+ // 待ち時間・受付状態の表示を更新する
 
 // ---- 操作 ----
 document.body.addEventListener("click", async ev => {

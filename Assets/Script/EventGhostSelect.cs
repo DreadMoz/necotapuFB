@@ -23,7 +23,7 @@ public class EventGhostSelect : MonoBehaviour
     private const int ModeTenth = 2;
 
     private float totalTime;
-    private int mode = ModeTop;     // 最初は 1 い
+    private int mode = ModeTenth;   // 最初は 10 い（1 位は強すぎるため。2026-11-09 隊長の決定）
     private bool locked = false;
 
     /// <summary>TypingSoft の Start から呼ぶ。お題の時間を受け取り、1 い のゴーストを用意する。</summary>
