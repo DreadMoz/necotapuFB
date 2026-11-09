@@ -86,6 +86,16 @@
     </div>
     </div>
 
+    <!-- イベント用：端末の登録（?ev=join&id=... で開いたときだけ出す） -->
+    <div id="ev-join-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:300; justify-content:center; align-items:center;">
+        <div style="background:#fff; padding:30px 40px; border-radius:15px; text-align:center; max-width:480px; width:90%;">
+            <h2 style="margin-top:0; color:#333;">イベントの たんまつ とうろく</h2>
+            <div id="ev-join-text" style="color:#555; font-size:18px; margin-bottom:10px;">じゅんびしています…</div>
+            <div id="ev-join-pin" style="font-size:72px; font-weight:bold; letter-spacing:12px; color:#333;"></div>
+            <button id="ev-join-close" style="display:none; margin-top:15px; padding:10px 30px; border:none; border-radius:5px; background:#4285F4; color:#fff; font-size:16px; cursor:pointer;">とじる</button>
+        </div>
+    </div>
+
     <footer id="site-seo-footer" lang="ja">
         <p class="seo-placeholder">（せつめい！)</p>
         <h1>ねこたぷ - 楽しく学べるタイピングれんしゅうアプリ</h1>
@@ -584,7 +594,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
         import { getAuth, GoogleAuthProvider, OAuthProvider, signInWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
         import { getFirestore, collection, doc, setDoc, getDoc, getDocs, serverTimestamp, query, orderBy, limit, where, writeBatch } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-        import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
+        import { getFunctions, httpsCallable, connectFunctionsEmulator } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
 
         // Firebase設定（設定テンプレートから読み込み）
         let firebaseConfig = null;
@@ -715,6 +725,14 @@
             console.log("🔍 Firebase認証状態監視を設定");
             
         onAuthStateChanged(window.auth, async (user) => {
+            // イベントの端末は Firebase にログインしない。前のログインが残っていればログアウトし、Unity へは何も知らせない
+            if (getEvPass()) {
+                if (user) {
+                    console.log("ℹ️ イベントの端末のため、残っていたログインをログアウトします");
+                    signOut(window.auth).catch(e => console.warn("イベント端末のログアウトに失敗:", e));
+                }
+                return;
+            }
             if (user) {
                 console.log("✅ onAuthStateChanged: 認証済みユーザーを検出", user.uid);
                 
@@ -886,6 +904,8 @@
                 setupAuthStateListener();
 
                 addLog("✅ Firebase初期化完了");
+                startEventJoinIfRequested();
+                evPump();   // イベント：前回送れなかった記録があれば送り直す
                 addLog("認証システム準備完了");
             } catch (error) {
                 addLog(`❌ Firebase初期化失敗: ${error.message}`);
@@ -1048,6 +1068,7 @@
          * Unityから呼び出されるログインオーバーレイ表示関数
          */
         window.showLoginOverlay = function() {
+            if (getEvPass()) return;    // イベントの端末ではログイン画面（ゲストで開始など）を出さない
             const overlay = document.getElementById('login-overlay');
             if (overlay) {
                 overlay.style.display = 'flex';
@@ -1483,6 +1504,12 @@
                 return;
             }
 
+            // Backspaceキー（イベントの名前入力用。TypingSoft は 1 文字でも Enter でもないキーは無視する）
+            if (event.key === 'Backspace') {
+                window.unityInstance.SendMessage('TypingSoft', 'HandleExternalInput', 'Backspace');
+                return;
+            }
+
             // 単一文字キー (記号含む: @, [, ], a, A, etc.)
             // Shiftなどの修飾キー単体は length > 1 なので除外される
             // F1, ArrowUp なども length > 1 なので除外される
@@ -1496,6 +1523,247 @@
                 }
             }
         });
+
+
+        //######################################################
+        // イベント用ランキング：端末の登録
+        // - ?ev=join&id=<イベントID> で開くと、4 けたの番号を出して主催者の承認を待つ。
+        // - 承認されたら通行証（tid と tok）を localStorage の EV_PASS_KEY に保存する。
+        // - 関数は functions/index.js の evJoin / evJoinStatus（region は asia-northeast1）。
+        //######################################################
+        const EV_PASS_KEY = "necotapu_ev";
+        const EV_REGION = "asia-northeast1";
+        const EV_POLL_MS = 3000;
+        const EV_PEND_MS = 10 * 60 * 1000;   // functions/index.js の EV_PEND_MS と合わせる
+
+        function getEventFunctions() {
+            const fns = getFunctions(window.app, EV_REGION);
+            if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+                connectFunctionsEmulator(fns, "127.0.0.1", 5001);
+            }
+            return fns;
+        }
+
+        async function startEventJoinIfRequested() {
+            const params = new URLSearchParams(location.search);
+            if (params.get("ev") !== "join") return;
+            const evId = params.get("id") || "";
+
+            const overlay = document.getElementById("ev-join-overlay");
+            const text = document.getElementById("ev-join-text");
+            const pinBox = document.getElementById("ev-join-pin");
+            const closeBtn = document.getElementById("ev-join-close");
+            overlay.style.display = "flex";
+            const finish = (msg) => {
+                text.textContent = msg;
+                pinBox.textContent = "";
+                closeBtn.style.display = "inline-block";
+                // もう一度読み込んだときに登録をくり返さないように、URL から登録用の指定を消す
+                history.replaceState(null, "", location.pathname);
+            };
+            closeBtn.onclick = () => { overlay.style.display = "none"; };
+
+            const fns = getEventFunctions();
+            const evJoin = httpsCallable(fns, "evJoin");
+            const evJoinStatus = httpsCallable(fns, "evJoinStatus");
+            const joinMessages = {
+                nojoin: "いまは とうろく できません。かかりの人に つたえてね。",
+                full: "とうろくを まっている たんまつが いっぱいです。かかりの人に つたえてね。",
+                noevent: "イベントが みつかりません。URL を たしかめてね。",
+            };
+
+            let join;
+            try {
+                join = (await evJoin({ id: evId })).data;
+            } catch (e) {
+                addLog(`❌ evJoin 失敗: ${e.message}`);
+                finish("つながりません。インターネットを たしかめて、もういちど ひらいてね。");
+                return;
+            }
+            if (!join.ok) {
+                finish(joinMessages[join.code] || `とうろく できませんでした（${join.code}）`);
+                return;
+            }
+            text.textContent = "この ばんごうを かかりの人に つたえてね";
+            pinBox.textContent = join.pin;
+
+            const startedAt = Date.now();
+            while (Date.now() - startedAt < EV_PEND_MS) {
+                await new Promise(r => setTimeout(r, EV_POLL_MS));
+                let st;
+                try {
+                    st = (await evJoinStatus({ id: evId, pairId: join.pairId })).data;
+                } catch (e) {
+                    addLog(`⚠️ evJoinStatus 失敗（再試行します）: ${e.message}`);
+                    continue;
+                }
+                if (st.ok && st.state === "ok") {
+                    localStorage.setItem(EV_PASS_KEY, JSON.stringify({ id: evId, tid: st.tid, tok: st.tok, label: st.label }));
+                    addLog(`✅ イベントの端末として登録しました（${st.label}）`);
+                    if (window.auth && window.auth.currentUser) {
+                        // 前のログインが残っていると Firestore に手が届くため、登録できた時点でログアウトする
+                        signOut(window.auth).catch(e => addLog(`⚠️ ログアウトに失敗: ${e.message}`));
+                    }
+                    finish(`とうろく できたよ（${st.label}）`);
+                    return;
+                }
+                if (!st.ok || st.state === "gone") break;
+            }
+            finish("じかんぎれです。もういちど ひらいてね。");
+        }
+
+        //######################################################
+        // イベント用ランキング：端末の通信（Unity からは EventBridge.jslib 経由で呼ぶ）
+        // - 通行証（tok）は Unity に渡さず、ここだけが持つ。
+        // - 記録と名前は、まず localStorage の EV_Q_KEY に入れてから送る（送れたら消す）。
+        //   1 件ずつ順に送り、記録と記録の間は EV_GAP_MS あける。通信できないときは、
+        //   EV_RETRY_MS 後と online イベントのときに再開する。
+        //######################################################
+        const EV_Q_KEY = "necotapu_ev_q";
+        const EV_GAP_MS = 16 * 1000;        // functions/index.js の EV_SUBMIT_GAP_MS（15 秒）より少し長く
+        const EV_RETRY_MS = 20 * 1000;
+        const EV_CALL_TIMEOUT_MS = 15 * 1000;
+        let evPumping = false;
+        let evRetryTimer = null;
+        let evLastSubmitAt = 0;
+
+        function getEvPass() {
+            try {
+                const p = JSON.parse(localStorage.getItem(EV_PASS_KEY) || "null");
+                return (p && p.id && p.tid && p.tok) ? p : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function evSendToUnity(method, obj) {
+            if (window.unityInstance) {
+                window.unityInstance.SendMessage('EventManager', method, JSON.stringify(obj));
+            }
+        }
+
+        function evLoadQueue() {
+            try {
+                const q = JSON.parse(localStorage.getItem(EV_Q_KEY) || "[]");
+                return Array.isArray(q) ? q : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function evSaveQueue(q) {
+            localStorage.setItem(EV_Q_KEY, JSON.stringify(q));
+        }
+
+        function evForgetPass() {
+            localStorage.removeItem(EV_PASS_KEY);
+            localStorage.removeItem(EV_Q_KEY);
+            addLog("ℹ️ イベントの通行証を消しました");
+        }
+
+        async function evCall(name, data) {
+            const pass = getEvPass();
+            if (!pass) return { ok: false, code: "pass" };
+            // Firebase の初期化は Unity から設定が届いたあとなので、少し待つ
+            for (let i = 0; i < 50 && !window.app; i++) await new Promise(r => setTimeout(r, 200));
+            if (!window.app) throw new Error("Firebase が初期化されていません");
+            const fn = httpsCallable(getEventFunctions(), name, { timeout: EV_CALL_TIMEOUT_MS });
+            return (await fn({ id: pass.id, tid: pass.tid, tok: pass.tok, ...data })).data;
+        }
+
+        function evScheduleRetry() {
+            if (evRetryTimer) return;
+            evRetryTimer = setTimeout(() => { evRetryTimer = null; evPump(); }, EV_RETRY_MS);
+        }
+
+        async function evPump() {
+            if (evPumping) return;
+            evPumping = true;
+            try {
+                while (true) {
+                    const q = evLoadQueue();
+                    if (q.length === 0) break;
+                    if (!getEvPass()) { evSaveQueue([]); break; }
+                    const item = q[0];
+                    const drop = () => evSaveQueue(evLoadQueue().filter(x => !(x.t === item.t && x.rid === item.rid)));
+
+                    if (item.t === "s") {
+                        const w = EV_GAP_MS - (Date.now() - evLastSubmitAt);
+                        if (w > 0) await new Promise(r => setTimeout(r, w));
+                    }
+
+                    let res;
+                    try {
+                        res = item.t === "s"
+                            ? await evCall("evSubmit", { div: item.div, rid: item.rid, k: item.k, e: item.e })
+                            : await evCall("evName", { div: item.div, rid: item.rid, n: item.n });
+                    } catch (e) {
+                        addLog(`⚠️ イベントの送信に失敗（あとで送り直します）: ${e.message}`);
+                        if (item.t === "s") evSendToUnity("OnEvSubmit", { ok: false, code: "net", rid: item.rid });
+                        evScheduleRetry();
+                        break;
+                    }
+
+                    if (res.ok) {
+                        drop();
+                        if (item.t === "s") {
+                            evLastSubmitAt = Date.now();
+                            evSendToUnity("OnEvSubmit", { ok: true, rid: item.rid, top10: !!res.top10, rank: res.rank || 0, gap: res.gap || 0 });
+                        }
+                    } else if (res.code === "wait") {
+                        evLastSubmitAt = Date.now() - EV_GAP_MS + (res.waitMs || EV_GAP_MS) + 200;
+                    } else if (res.code === "pass") {
+                        if (item.t === "s") evSendToUnity("OnEvSubmit", { ok: false, code: "pass", rid: item.rid });
+                        evForgetPass();
+                        break;
+                    } else {
+                        // closed・ended・bad など：送り直しても通らないので消す（その記録の名前も一緒に消す）
+                        addLog(`⚠️ イベントの送信が断られました（${item.t}:${res.code}）`);
+                        drop();
+                        if (item.t === "s") {
+                            evSaveQueue(evLoadQueue().filter(x => x.rid !== item.rid));
+                            evSendToUnity("OnEvSubmit", { ok: false, code: res.code, rid: item.rid });
+                        }
+                    }
+                }
+            } finally {
+                evPumping = false;
+            }
+        }
+
+        window.addEventListener("online", () => evPump());
+
+        window.evGetPassFromUnity = function() {
+            const p = getEvPass();
+            return p ? JSON.stringify({ id: p.id, label: p.label || "" }) : "";
+        };
+
+        window.evInfoFromUnity = async function() {
+            try {
+                const res = await evCall("evInfo", {});
+                if (!res.ok && res.code === "pass") evForgetPass();
+                evSendToUnity("OnEvInfo", res);
+            } catch (e) {
+                addLog(`⚠️ evInfo 失敗: ${e.message}`);
+                evSendToUnity("OnEvInfo", { ok: false, code: "net" });
+            }
+        };
+
+        window.evSubmitFromUnity = function(div, rid, k, e) {
+            const q = evLoadQueue();
+            if (!q.some(x => x.t === "s" && x.rid === rid)) q.push({ t: "s", div: div, rid: rid, k: k, e: e });
+            evSaveQueue(q);
+            evPump();
+        };
+
+        window.evNameFromUnity = function(div, rid, n) {
+            const q = evLoadQueue();
+            if (!q.some(x => x.t === "n" && x.rid === rid)) q.push({ t: "n", div: div, rid: rid, n: n });
+            evSaveQueue(q);
+            evPump();
+        };
+
+        window.evForgetPassFromUnity = evForgetPass;
 
       </script>
   </body>

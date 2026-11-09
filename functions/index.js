@@ -559,3 +559,378 @@ async function runDailyRankingLogic() {
   await batch.commit();
   console.log(`ランキング集計完了(${modeName}): ${writeCount}件の書き込みを実行しました。`);
 }
+
+// ============================================================
+// イベント用ランキング（奈良教育DXイベント）
+// - 設計は 設計_イベント.md、実装計画は 調査_イベント①計画.md を参照。
+// - 会場の端末は Firebase にログインせず、通行証（tid と tok）を付けて呼ぶ。
+// - ev/ への書き込みは、ここの関数だけが行う（RTDB のルールでは全部禁止）。
+// - 想定内の断り（受付時間外・通行証が無効など）は例外にせず { ok:false, code } で返す。
+// ============================================================
+const crypto = require("crypto");
+const evFn = functions.region("asia-northeast1");
+
+const EV_PEND_MAX = 20;                   // 1 イベントの登録待ちの上限
+const EV_PEND_MS = 10 * 60 * 1000;        // 登録待ちの有効期限
+const EV_LATE_MS = 15 * 60 * 1000;        // 受付終了後に送り直しを受け付ける時間
+const EV_SUBMIT_GAP_MS = 15 * 1000;       // 同じ端末から記録を送れる最短の間隔
+const EV_NAME_MS = 10 * 60 * 1000;        // 記録を作ってから名前を付けられる時間
+const EV_OPEN_MAX_MS = 48 * 60 * 60 * 1000; // 終了予定時刻として指定できる先の上限
+const EV_TOP = 10;                        // 順位を出す範囲
+const EV_KPM_MAX = 2000;
+const EV_DIVS = ["s", "j"];               // 部門（s: 小学生、j: 中学生以上）
+
+const EV_RE_ID = /^[a-z0-9]{6,12}$/;
+const EV_RE_PAIR = /^[A-Za-z0-9_-]{20}$/;
+const EV_RE_TID = /^[A-Za-z0-9_-]{12}$/;
+const EV_RE_TOK = /^[A-Za-z0-9_-]{43}$/;
+const EV_RE_RID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EV_RE_EQUIP = /^-?\d{1,6}(,-?\d{1,6}){7}$/;
+const EV_RE_NAME = /^[ぁ-んー]{1,6}$/;
+
+function evDb() {
+  return admin.app().database(RACE_DB_URL);
+}
+
+function evRandom(bytes) {
+  return crypto.randomBytes(bytes).toString("base64url");
+}
+
+function evHash(tok) {
+  return crypto.createHash("sha256").update(tok).digest("hex");
+}
+
+// JST の日付（YYYYMMDD の数値）
+function evJstDate(ms) {
+  const d = new Date(ms + 9 * 60 * 60 * 1000);
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+}
+
+// 並べ替え用の値。Kpm が同じなら先に出した記録が大きくなる
+function evSortKey(k, t) {
+  return k * 1e10 + (1e10 - Math.floor(t / 1000));
+}
+
+// 受付の状態："open"（受付中）/ "late"（受付終了後の猶予中）/ "closed" / "ended"
+function evAcceptState(info, now) {
+  if (!info || info.ended) return "ended";
+  const closeTime = info.open ? (info.closeAt || 0) : (info.closedAt || 0);
+  if (info.open && now < closeTime) return "open";
+  if (closeTime > 0 && now >= closeTime && now < closeTime + EV_LATE_MS) return "late";
+  return "closed";
+}
+
+function evIsDiv(div) {
+  return EV_DIVS.indexOf(div) >= 0;
+}
+
+// イベント情報を読む。無ければ null
+async function evGetInfo(id) {
+  if (typeof id !== "string" || !EV_RE_ID.test(id)) return null;
+  const snap = await evDb().ref(`ev/${id}/info`).once("value");
+  return snap.exists() ? snap.val() : null;
+}
+
+// 通行証を確かめる。正しければ端末の情報、違えば null
+async function evCheckPass(id, tid, tok) {
+  if (typeof tid !== "string" || !EV_RE_TID.test(tid)) return null;
+  if (typeof tok !== "string" || !EV_RE_TOK.test(tok)) return null;
+  const snap = await evDb().ref(`ev/${id}/term/${tid}`).once("value");
+  const term = snap.val();
+  if (!term || typeof term.hash !== "string") return null;
+  const a = Buffer.from(term.hash, "hex");
+  const b = Buffer.from(evHash(tok), "hex");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return term;
+}
+
+// 部門の上位 10 件（順位の高い順）。s の索引で 10 件だけ読む
+async function evTop(id, div) {
+  const snap = await evDb().ref(`ev/${id}/e/${div}`).orderByChild("s").limitToLast(EV_TOP).once("value");
+  const list = [];
+  snap.forEach(c => { list.push(Object.assign({ rid: c.key }, c.val())); });
+  list.sort((x, y) => y.s - x.s);
+  return list;
+}
+
+// 記録の順位の返事（10 位以内か、順位、10 位まであと何 Kpm か）
+async function evRankResult(id, div, rid, rec) {
+  const top = await evTop(id, div);
+  const idx = top.findIndex(r => r.rid === rid);
+  if (idx >= 0) return { ok: true, top10: true, rank: idx + 1, gap: 0, late: !!rec.late };
+  const tenth = top[top.length - 1];
+  // 同じ Kpm なら先の記録が上なので、10 位を抜くには 1 多く要る
+  const gap = tenth ? Math.max(1, tenth.k + 1 - rec.k) : 0;
+  return { ok: true, top10: false, rank: null, gap: gap, late: !!rec.late };
+}
+
+// 端末：登録待ちを作る
+exports.evJoin = evFn.https.onCall(async (data) => {
+  const id = data && data.id;
+  const info = await evGetInfo(id);
+  if (!info || info.ended) return { ok: false, code: "noevent" };
+  if (!info.join) return { ok: false, code: "nojoin" };
+
+  const now = Date.now();
+  const pairId = evRandom(15);
+  let code = null;
+  let full = false;
+  await evDb().ref(`ev/${id}/pend`).transaction(cur => {
+    const pend = cur || {};
+    Object.keys(pend).forEach(k => {
+      if (!pend[k] || typeof pend[k].t !== "number" || pend[k].t < now - EV_PEND_MS) delete pend[k];
+    });
+    full = Object.keys(pend).length >= EV_PEND_MAX;
+    if (full) return pend;
+    const used = new Set(Object.values(pend).map(p => p.code));
+    do {
+      code = String(crypto.randomInt(0, 10000)).padStart(4, "0");
+    } while (used.has(code));
+    pend[pairId] = { code: code, t: now };
+    return pend;
+  });
+  if (full) return { ok: false, code: "full" };
+  return { ok: true, pairId: pairId, pin: code };
+});
+
+// 端末：承認されたかを確かめる。承認済みなら通行証を 1 回だけ返す
+exports.evJoinStatus = evFn.https.onCall(async (data) => {
+  const id = data && data.id;
+  const pairId = data && data.pairId;
+  if (typeof id !== "string" || !EV_RE_ID.test(id) || typeof pairId !== "string" || !EV_RE_PAIR.test(pairId)) {
+    return { ok: false, code: "bad" };
+  }
+  const now = Date.now();
+  let taken = null;
+  let state = "gone";
+  await evDb().ref(`ev/${id}/pend/${pairId}`).transaction(cur => {
+    taken = null;
+    // 最初の呼び出しは手元に値が無く null のことがある。null を書けばサーバーの値で呼び直される
+    if (!cur) { state = "gone"; return null; }
+    if (typeof cur.t !== "number" || cur.t < now - EV_PEND_MS) { state = "gone"; return null; }
+    if (cur.tok) { state = "ok"; taken = cur; return null; }
+    state = "wait";
+    return; // 変更しない
+  });
+  if (state === "ok" && taken) {
+    return { ok: true, state: "ok", tid: taken.tid, tok: taken.tok, label: taken.label || "" };
+  }
+  return { ok: true, state: state };
+});
+
+// 端末：受付の状態とゴースト用の記録
+exports.evInfo = evFn.https.onCall(async (data) => {
+  const id = data && data.id;
+  const info = await evGetInfo(id);
+  if (!info) return { ok: false, code: "noevent" };
+  const term = await evCheckPass(id, data.tid, data.tok);
+  if (!term) return { ok: false, code: "pass" };
+
+  const now = Date.now();
+  const ghosts = {};
+  for (const div of EV_DIVS) {
+    const top = await evTop(id, div);
+    const pick = r => (r ? { k: r.k, e: r.e } : null);
+    ghosts[div] = { top: pick(top[0]), tenth: pick(top[top.length - 1]), count: top.length };
+  }
+  return {
+    ok: true,
+    name: info.name || "",
+    state: evAcceptState(info, now),
+    closeAt: info.open ? (info.closeAt || 0) : 0,
+    label: term.label || "",
+    now: now,
+    ghosts: ghosts,
+  };
+});
+
+// 端末：記録を送る
+exports.evSubmit = evFn.https.onCall(async (data) => {
+  const id = data && data.id;
+  const info = await evGetInfo(id);
+  if (!info) return { ok: false, code: "noevent" };
+  const { tid, tok, div, rid, k, e } = data;
+  if (!evIsDiv(div) || typeof rid !== "string" || !EV_RE_RID.test(rid) ||
+      !Number.isInteger(k) || k < 0 || k > EV_KPM_MAX ||
+      typeof e !== "string" || !EV_RE_EQUIP.test(e)) {
+    return { ok: false, code: "bad" };
+  }
+  const term = await evCheckPass(id, tid, tok);
+  if (!term) return { ok: false, code: "pass" };
+
+  const recRef = evDb().ref(`ev/${id}/e/${div}/${rid}`);
+
+  // 送り直し：同じ記録 ID がすでにあれば、前回と同じ返事をする
+  const oldSnap = await recRef.once("value");
+  if (oldSnap.exists()) {
+    const old = oldSnap.val();
+    if (old.m !== tid) return { ok: false, code: "bad" };
+    return evRankResult(id, div, rid, old);
+  }
+
+  const now = Date.now();
+  const state = evAcceptState(info, now);
+  if (state !== "open" && state !== "late") return { ok: false, code: state };
+
+  // 同じ端末からの連続送信を断る（端末は待って送り直す）
+  let wait = 0;
+  const gapRes = await evDb().ref(`ev/${id}/term/${tid}`).transaction(cur => {
+    wait = 0;
+    if (!cur) return null; // 取り消された端末（最初の null のときはサーバーの値で呼び直される）
+    const last = typeof cur.last === "number" ? cur.last : 0;
+    if (now - last < EV_SUBMIT_GAP_MS) { wait = EV_SUBMIT_GAP_MS - (now - last); return; }
+    cur.last = now;
+    return cur;
+  });
+  if (!gapRes.snapshot.exists()) return { ok: false, code: "pass" };
+  if (wait > 0) return { ok: false, code: "wait", waitMs: wait };
+
+  const rec = { k: k, e: e, n: "", d: evJstDate(now), t: now, m: tid, s: evSortKey(k, now) };
+  if (state === "late") rec.late = true;
+  const res = await recRef.transaction(cur => (cur ? undefined : rec));
+  const saved = res.snapshot.val();
+  if (!res.committed && saved && saved.m !== tid) return { ok: false, code: "bad" };
+  return evRankResult(id, div, rid, saved || rec);
+});
+
+// 端末：10 位以内の記録に名前を付ける
+exports.evName = evFn.https.onCall(async (data) => {
+  const id = data && data.id;
+  const info = await evGetInfo(id);
+  if (!info || info.ended) return { ok: false, code: "ended" };
+  const { tid, tok, div, rid, n } = data;
+  if (!evIsDiv(div) || typeof rid !== "string" || !EV_RE_RID.test(rid) ||
+      typeof n !== "string" || !EV_RE_NAME.test(n)) {
+    return { ok: false, code: "bad" };
+  }
+  const term = await evCheckPass(id, tid, tok);
+  if (!term) return { ok: false, code: "pass" };
+
+  const recRef = evDb().ref(`ev/${id}/e/${div}/${rid}`);
+  const snap = await recRef.once("value");
+  const rec = snap.val();
+  if (!rec || rec.m !== tid) return { ok: false, code: "bad" };
+  if (Date.now() - rec.t > EV_NAME_MS) return { ok: false, code: "late" };
+  const top = await evTop(id, div);
+  if (!top.some(r => r.rid === rid)) return { ok: false, code: "notop" };
+  await recRef.child("n").set(n);
+  return { ok: true };
+});
+
+// 主催者：イベントの管理（cfg/evAdmins/{uid} が true の人だけ）
+exports.evAdmin = evFn.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "ログインが必要です。");
+  }
+  const uid = context.auth.uid;
+  const adminSnap = await evDb().ref(`cfg/evAdmins/${uid}`).once("value");
+  if (adminSnap.val() !== true) {
+    throw new functions.https.HttpsError("permission-denied", "主催者として登録されていません。");
+  }
+
+  const op = data && data.op;
+  const now = Date.now();
+  const rdb = evDb();
+
+  if (op === "create") {
+    const name = typeof data.name === "string" ? data.name.trim().slice(0, 40) : "";
+    if (!name) return { ok: false, code: "bad" };
+    let id;
+    do {
+      id = crypto.randomBytes(4).toString("hex");
+    } while ((await rdb.ref(`ev/${id}/info`).once("value")).exists());
+    await rdb.ref().update({
+      [`ev/${id}/info`]: { name: name, h: uid, open: false, join: false, ended: false, closeAt: 0, t: now },
+      [`evl/${id}`]: { name: name, t: now },
+    });
+    return { ok: true, id: id };
+  }
+
+  const id = data && data.id;
+  const info = await evGetInfo(id);
+  if (!info) return { ok: false, code: "noevent" };
+  const base = `ev/${id}`;
+  const divOk = evIsDiv(data.div) && typeof data.rid === "string" && EV_RE_RID.test(data.rid);
+
+  switch (op) {
+    case "setJoin":
+      if (info.ended) return { ok: false, code: "ended" };
+      await rdb.ref(`${base}/info/join`).set(!!data.on);
+      return { ok: true };
+
+    case "clearPend":
+      await rdb.ref(`${base}/pend`).remove();
+      return { ok: true };
+
+    case "open": {
+      if (info.ended) return { ok: false, code: "ended" };
+      const closeAt = data.closeAt;
+      if (!Number.isInteger(closeAt) || closeAt <= now || closeAt > now + EV_OPEN_MAX_MS) {
+        return { ok: false, code: "bad" };
+      }
+      await rdb.ref(`${base}/info`).update({ open: true, closeAt: closeAt, closedAt: null });
+      return { ok: true };
+    }
+
+    case "close": {
+      const closedAt = info.open ? Math.min(now, info.closeAt || now) : (info.closedAt || now);
+      await rdb.ref(`${base}/info`).update({ open: false, closedAt: closedAt });
+      return { ok: true };
+    }
+
+    case "approve": {
+      if (info.ended) return { ok: false, code: "ended" };
+      const pin = data.pin;
+      const label = typeof data.label === "string" ? data.label.trim().slice(0, 10) : "";
+      if (typeof pin !== "string" || !/^\d{4}$/.test(pin)) return { ok: false, code: "bad" };
+      const pendSnap = await rdb.ref(`${base}/pend`).once("value");
+      let pairId = null;
+      pendSnap.forEach(c => {
+        const p = c.val();
+        if (p && p.code === pin && !p.tok && typeof p.t === "number" && p.t >= now - EV_PEND_MS) pairId = c.key;
+      });
+      if (!pairId) return { ok: false, code: "nopin" };
+      const tid = evRandom(9);
+      const tok = evRandom(32);
+      await rdb.ref().update({
+        [`${base}/term/${tid}`]: { hash: evHash(tok), label: label, t: now },
+        [`${base}/pend/${pairId}/tok`]: tok,
+        [`${base}/pend/${pairId}/tid`]: tid,
+        [`${base}/pend/${pairId}/label`]: label,
+      });
+      return { ok: true, tid: tid };
+    }
+
+    case "revoke":
+      if (typeof data.tid !== "string" || !EV_RE_TID.test(data.tid)) return { ok: false, code: "bad" };
+      await rdb.ref(`${base}/term/${data.tid}`).remove();
+      return { ok: true };
+
+    case "delName":
+      if (!divOk) return { ok: false, code: "bad" };
+      if (!(await rdb.ref(`${base}/e/${data.div}/${data.rid}`).once("value")).exists()) return { ok: false, code: "norec" };
+      await rdb.ref(`${base}/e/${data.div}/${data.rid}/n`).set("");
+      return { ok: true };
+
+    case "delRec":
+      if (!divOk) return { ok: false, code: "bad" };
+      await rdb.ref(`${base}/e/${data.div}/${data.rid}`).remove();
+      return { ok: true };
+
+    case "end": {
+      const closedAt = info.open ? Math.min(now, info.closeAt || now) : (info.closedAt || now);
+      await rdb.ref().update({
+        [`${base}/info/ended`]: true,
+        [`${base}/info/open`]: false,
+        [`${base}/info/join`]: false,
+        [`${base}/info/closedAt`]: closedAt,
+        [`${base}/term`]: null,
+        [`${base}/pend`]: null,
+      });
+      return { ok: true };
+    }
+
+    default:
+      return { ok: false, code: "bad" };
+  }
+});

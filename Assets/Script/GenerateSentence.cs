@@ -1010,6 +1010,9 @@ public class GenerateSentence
     {"_", new string[1] {"_"}},
     };
 
+    /// <summary>ひらがな → ローマ字の表を読むための口（イベントの名前入力が、逆引きの表を作るのに使う）。</summary>
+    public static IEnumerable<KeyValuePair<string, string[]>> RomanTypeEntries => romanTypeMap;
+
     // 原文と読み方のセット
     private static Dictionary<string, List<(string originSentence, string typeSentence)>> wordSetDict = new Dictionary<string, List<(string originSentence, string typeSentence)>>();
 

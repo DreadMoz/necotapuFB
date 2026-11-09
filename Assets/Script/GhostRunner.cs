@@ -113,8 +113,23 @@ public class GhostRunner : MonoBehaviour
     /// </summary>
     public void Setup(float totalTime)
     {
+        SetupTarget(totalTime, FindTarget());
+    }
+
+    /// <summary>
+    /// イベント用：ランキングは探さず、決まった装備と Kpm の相手で走らせる（自分で走る。ネット対戦の SetupOnline とは違う）。
+    /// kpm が 0 以下なら相手はいない扱い。切り替えのために何度呼んでもよい（スタート前）。
+    /// </summary>
+    public void SetupFixed(float totalTime, string equip, int kpm)
+    {
+        SetupTarget(totalTime, (kpm > 0 && !string.IsNullOrEmpty(equip)) ? OnlineRace.EquipToRank(equip, kpm) : null);
+    }
+
+    private void SetupTarget(float totalTime, ExRank newTarget)
+    {
         timerMode = true;
-        target = FindTarget();
+        target = newTarget;
+        appearanceApplied = false;      // 相手が変わったときに見た目を出し直す
         var falls = new KpmGhostGenerator.FallSettings
         {
             maxCount = maxFalls,

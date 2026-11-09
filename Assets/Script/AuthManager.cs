@@ -462,6 +462,13 @@ namespace necotapuFB
         /// </summary>
         public void OnAuthSuccess(string authData)
         {
+            // イベントの端末はログインしない（前のログインや、エディタのゲスト認証でセーブデータを書き換えない）
+            if (EventManager.IsEventDevice())
+            {
+                Debug.Log("イベントの端末のため、認証成功の知らせを無視します。");
+                isAuthenticating = false;
+                return;
+            }
             try
             {
                 Debug.Log($"認証成功データを受信: {authData}");
