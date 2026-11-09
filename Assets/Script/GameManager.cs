@@ -51,6 +51,7 @@ public class GameManager : MonoBehaviour
     public static string geminiResponce { get; set; }
     public static bool eventHeijo { get; set; }
     public static bool guestMode { get; set; }
+    public static bool eventMode { get; set; }  // イベント用ランキングの端末として動いている（保存しない・ログインしない）
     public static bool isYubiMode = false; // ゆびモード（指練習モード）で開始するかどうか
     public static bool isOnlineRace = false; // ネット対戦（B）でタイピング画面に入っているかどうか
 
@@ -149,7 +150,7 @@ public class GameManager : MonoBehaviour
         int currentHour = System.DateTime.Now.Hour;
 
         // 許可された時間範囲内かどうかをチェック
-        if (currentHour < openHour || currentHour >= closeHour)
+        if (!eventMode && (currentHour < openHour || currentHour >= closeHour))
         {
             GameManager.SceneNo = scene.Night;
             if (sceneName != "TitleScene")
@@ -796,6 +797,10 @@ public class CombinedSaveData
 
     public void saveGameData()
     {
+        if (eventMode)
+        {
+            return;     // イベントの端末は、Firestore にもブラウザにも保存しない
+        }
 #if UNITY_WEBGL && !UNITY_EDITOR
         // 新しい構造でFirebaseに保存するためのJSONを生成
         string saveLocalJson = savedata.SerializeForFB();

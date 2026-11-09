@@ -60,6 +60,8 @@ public class TitleSky : MonoBehaviour
     [SerializeField]
     private GameObject guestButton; // guestボタン
     [SerializeField]
+    private EventTitle eventTitle; // イベント用のタイトル（イベントの端末のときだけ出す）
+    [SerializeField]
     private GameObject userData; // ユーザーデータ
     [SerializeField]
     private GameObject message; // メッセージボックス
@@ -108,7 +110,23 @@ public class TitleSky : MonoBehaviour
         skyboxMaterial.SetFloat("_Rotation", 330f);
         animator = player.GetComponent<Animator>(); // Playerのアニメーターを取得
         animator.SetFloat("goroSpeed", 1.0f);
-        
+
+        // ゲストボタンは出さない（ふだんはゲストモードを使えなくする。イベントは通行証のある端末だけ）
+        guestButton.SetActive(false);
+
+        // イベントの端末：ログインのボタンは出さず、イベント用のタイトルを出す（認証のイベントも購読しない）
+        string eventLabel;
+        EventManager eventManager = EventManager.Instance;
+        if (eventManager != null && eventTitle != null && eventManager.TryGetPass(out eventLabel))
+        {
+            GameManager.eventMode = true;
+            startButton.SetActive(false);
+            message.SetActive(false);
+            eventTitle.Begin(cat, eventLabel);
+            return;
+        }
+        GameManager.eventMode = false;
+
 #if !UNITY_EDITOR
 
         if (GameManager.SceneNo == scene.Night)
@@ -235,7 +253,7 @@ public class TitleSky : MonoBehaviour
 
         // ボタンを再表示して手動ログインを可能にする
         startButton.SetActive(true);
-        guestButton.SetActive(true);
+        guestButton.SetActive(false);   // ゲストボタンは出さない
         loginFlg = 0;
         
         TMP_Text buttonText = startButton.GetComponentInChildren<TMP_Text>();
@@ -750,7 +768,7 @@ public class TitleSky : MonoBehaviour
         userData.SetActive(false);
         reLogin.SetActive(false);
         startButton.SetActive(true);
-        guestButton.SetActive(true);
+        guestButton.SetActive(false);   // ゲストボタンは出さない
         Text messageText = message.GetComponentInChildren<Text>();
         messageText.text = "ログアウトしました。";
 

@@ -210,6 +210,10 @@ public class TypingSoft : MonoBehaviour
     [SerializeField] private GameObject GhostSlider;        // ゴースト表示スイッチ
     [SerializeField] private GhostRunner ghostRunner;       // ゴーストの表示係（未設定なら何もしない）
 
+    // ---- イベント用ランキング。GameManager.eventMode のときだけ使う ----
+    [SerializeField] private EventResult eventResult;           // イベント用の結果画面
+    [SerializeField] private EventGhostSelect eventGhostSelect; // イベント用のゴースト切り替え（なし／1 い／10 い）
+
     // ---- ネット対戦（B）。GameManager.isOnlineRace のときだけ使う ----
     public event Action OnlineWaitingSpace;     // 待合室でスペースキーが押された（主催者ならスタート）
     public event Action OnlineCountdownStarted; // カウントダウンが始まった
@@ -312,6 +316,16 @@ public class TypingSoft : MonoBehaviour
             resultKpm = transform.Find("ResultPanel/totalKpmText").GetComponent<Text>();
         }
         
+        // イベント用の部品は、ふだんは出さない（イベントのときだけ Show・Begin で出す）
+        if (eventResult != null) eventResult.gameObject.SetActive(false);
+        if (eventGhostSelect != null) eventGhostSelect.gameObject.SetActive(false);
+        if (GameManager.eventMode)
+        {
+            // イベント：やめるボタンとふだんのゴーストスイッチは出さない（ゴーストは EventGhostSelect が出す）
+            exitTyping.SetActive(false);
+            if (GhostSlider != null) GhostSlider.SetActive(false);
+        }
+
         animator = player.GetComponent<Animator>(); // Playerのアニメーターを取得
         lAnimator = lPlayer.GetComponent<Animator>(); // Playerのアニメーターを取得
         diaAnim1 = dia1.GetComponent<Animator>();
@@ -418,7 +432,11 @@ public class TypingSoft : MonoBehaviour
                 UpdateTimerText();
 
                 // ゴースト対戦の準備（時間制限ありのときだけ）
-                if (ghostRunner != null)
+                if (GameManager.eventMode && eventGhostSelect != null)
+                {
+                    eventGhostSelect.Begin(totalTime);      // イベント：選んだ部門の 1 位（または 10 位）のゴースト
+                }
+                else if (ghostRunner != null)
                 {
                     ghostRunner.Setup(totalTime);
                 }
@@ -520,6 +538,14 @@ public class TypingSoft : MonoBehaviour
                 }
                 else if (!goNextScene)
                 {
+                    if (GameManager.eventMode)
+                    {
+                        // イベント：お題が読めなければイベントのタイトルへ戻る（ワールドへは行かない）
+                        GameManager.SceneNo = (int)scene.Title;
+                        SceneManager.LoadScene("TitleScene");
+                        goNextScene = true;
+                        return false;
+                    }
                     GameManager.SceneNo = (int)scene.House;   // ワールドシーンショップ
                     if (GameManager.eventHeijo)
                     {
@@ -810,8 +836,8 @@ public class TypingSoft : MonoBehaviour
         // コンボ数リセット、表示更新
         if (totalTime != currentTime)
         {
-            // 正解率が70%以下の場合、KPMを"---"にする
-            if (correctAR <= 0.7f)
+            // 正解率が70%以下の場合、KPMを"---"にする（イベントではミスが多くても記録にするので出す）
+            if (correctAR <= 0.7f && !GameManager.eventMode)
             {
                 UIkpm.text = "---";
             }
@@ -1036,6 +1062,7 @@ public class TypingSoft : MonoBehaviour
     private void PrepareCountDown()
     {
         animator.SetTrigger("kamae");
+        if (eventGhostSelect != null) eventGhostSelect.Lock();      // イベント：ゴーストの切り替えはここまで
         if (ghostRunner != null)
         {
             ghostRunner.OnCountdownStart();     // ゴーストは少し遅れて構える
@@ -1259,8 +1286,8 @@ public class TypingSoft : MonoBehaviour
         getKeyComboBonus();
 
         kpm = correctN / totalTime * 60.0f;
-        // 正解率が70%以下の場合、KPMを"---"にする
-        if (correctAR <= 0.7f)
+        // 正解率が70%以下の場合、KPMを"---"にする（イベントではミスが多くても記録にする。2026-11-09 隊長の決定）
+        if (correctAR <= 0.7f && !GameManager.eventMode)
         {
             UIkpm.text = "---";
             GameManager.NewKpm = 0;  // 記録としても0にする
@@ -1283,6 +1310,20 @@ public class TypingSoft : MonoBehaviour
         string randEnd = "end" + (new System.Random().Next(1, 6)).ToString();
         animator.SetTrigger(randEnd);
         player.transform.LookAt(targetCam.transform);   // カメラを向く
+
+        // イベント：結果はイベント用の画面で出す（記録を送る・名前を入れる）。ごほうびのダイヤ・サイコロはなし
+        if (GameManager.eventMode)
+        {
+            gm.setGemini();
+            GameManager.isYubiMode = false;
+            lHand.SetActive(false);
+            rHand.SetActive(false);
+            if (eventResult != null)
+            {
+                eventResult.Show(GameManager.NewKpm, false);   // イベントでは正解率で記録をなしにしない
+            }
+            return;
+        }
 
         // 結果ウィンドウ表示
         resultTitle.text = GameManager.TypingTitle;
@@ -1502,6 +1543,13 @@ public class TypingSoft : MonoBehaviour
     //---------------------------------------------------------
     public void HandleExternalInput(string inputChar)
     {
+        // イベント：結果を出している間は、キーを結果画面（名前入力）に回す
+        if (GameManager.eventMode && eventResult != null && eventResult.IsShown)
+        {
+            eventResult.HandleKey(inputChar);
+            return;
+        }
+
         // Enterキー
         if (inputChar == "Enter")
         {
@@ -1545,6 +1593,10 @@ public class TypingSoft : MonoBehaviour
             UIH.text = "";
             StartCoroutine(CountDown());    // カウントダウンからのスタート
             return true;
+        }
+        else if (GameManager.eventMode && (spaceThrow || spaceEnd))
+        {
+            return true;     // イベント：終わったあとのスペースは何もしない（ワールドへ行かない）
         }
         else if (spaceThrow)
         {
@@ -1624,6 +1676,20 @@ public class TypingSoft : MonoBehaviour
         Event e = Event.current;
         var isPushedShiftKey = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
+        // イベント：結果を出している間は、キーを結果画面（名前入力）に回す（エディタ用。WebGL は HandleExternalInput）
+        if (GameManager.eventMode && eventResult != null && eventResult.IsShown)
+        {
+            if (e.type == EventType.KeyDown && e.keyCode != KeyCode.None)
+            {
+                string evKey;
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) evKey = "Enter";
+                else if (e.keyCode == KeyCode.Backspace) evKey = "Backspace";
+                else evKey = ConvertKeyCodeToStr(e.keyCode, isPushedShiftKey);
+                if (!string.IsNullOrEmpty(evKey)) eventResult.HandleKey(evKey);
+            }
+            return;
+        }
+
         // スペースキーの特別処理
         if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Space)
         {
@@ -1640,6 +1706,10 @@ public class TypingSoft : MonoBehaviour
                 UIH.text = "";
                 StartCoroutine(CountDown());    // カウントダウンからのスタート
                 return;
+            }
+            else if (GameManager.eventMode && (spaceThrow || spaceEnd))
+            {
+                return;     // イベント：終わったあとのスペースは何もしない（ワールドへ行かない）
             }
             else if (spaceThrow)
             {
