@@ -26,7 +26,7 @@ public class EventManager : MonoBehaviour
     // ---- 受け取る返事の形（index.html の evInfo / evSubmit の返事と合わせる） ----
     [Serializable] public class GhostRec { public int k; public string e; }
     [Serializable] public class GhostDiv { public GhostRec top; public GhostRec tenth; public int count; }
-    [Serializable] public class GhostSet { public GhostDiv s; public GhostDiv j; }
+    [Serializable] public class GhostSet { public GhostDiv s; public GhostDiv h; public GhostDiv a; public GhostDiv o; }
     [Serializable]
     public class InfoMsg
     {
@@ -36,6 +36,8 @@ public class EventManager : MonoBehaviour
         public string state;    // "open"・"late"・"closed"・"ended"
         public string label;    // 端末の名札
         public GhostSet ghosts;
+        public long tot;        // みんなのたぷたぷの合計
+        public int[] goals;     // 目標（昇順）
     }
     [Serializable]
     public class SubmitMsg
@@ -70,7 +72,7 @@ public class EventManager : MonoBehaviour
     /// <summary>最後に届いた evInfo の返事（ゴーストに使う）。</summary>
     public InfoMsg Info { get; private set; }
 
-    /// <summary>いま選んでいる部門（"s" か "j"）。</summary>
+    /// <summary>いま選んでいる部門（"s"：小学生、"h"：中学生・高校生、"a"：大人、"o"：シニア）。</summary>
     public string CurrentDiv { get; set; } = "s";
 
     public event Action<InfoMsg> InfoReceived;
@@ -248,7 +250,8 @@ public class EventManager : MonoBehaviour
                 msg = new InfoMsg
                 {
                     ok = true, name = editorEventName, state = state, label = editorLabel,
-                    ghosts = new GhostSet { s = div, j = div },
+                    ghosts = new GhostSet { s = div, h = div, a = div, o = div },
+                    tot = 12345, goals = new[] { 10000, 50000, 100000 },
                 };
                 break;
         }

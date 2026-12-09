@@ -1,5 +1,6 @@
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
+const { ServerValue } = require("firebase-admin/database");
 
 // レガシーデータマージ用
 let legacyData = null;
@@ -578,7 +579,10 @@ const EV_NAME_MS = 10 * 60 * 1000;        // 記録を作ってから名前を�
 const EV_OPEN_MAX_MS = 48 * 60 * 60 * 1000; // 終了予定時刻として指定できる先の上限
 const EV_TOP = 10;                        // 順位を出す範囲
 const EV_KPM_MAX = 2000;
-const EV_DIVS = ["s", "j"];               // 部門（s: 小学生、j: 中学生以上）
+const EV_DIVS = ["s", "h", "a", "o"];     // 部門（s: 小学生、h: 中学生・高校生、a: 大人、o: シニア）
+const EV_GOALS_DEF = [10000, 50000, 100000]; // みんなのたぷたぷの目標の初期値
+const EV_GOALS_MAX = 5;
+const EV_GOAL_LIMIT = 10000000;
 
 const EV_RE_ID = /^[a-z0-9]{6,12}$/;
 const EV_RE_PAIR = /^[A-Za-z0-9_-]{20}$/;
@@ -728,11 +732,17 @@ exports.evInfo = evFn.https.onCall(async (data) => {
 
   const now = Date.now();
   const ghosts = {};
-  for (const div of EV_DIVS) {
-    const top = await evTop(id, div);
-    const pick = r => (r ? { k: r.k, e: r.e } : null);
+  const pick = r => (r ? { k: r.k, e: r.e } : null);
+  const [tops, totSnap] = await Promise.all([
+    Promise.all(EV_DIVS.map(div => evTop(id, div))),
+    evDb().ref(`ev/${id}/tot`).once("value"),
+  ]);
+  EV_DIVS.forEach((div, i) => {
+    const top = tops[i];
     ghosts[div] = { top: pick(top[0]), tenth: pick(top[top.length - 1]), count: top.length };
-  }
+  });
+  const tot = typeof totSnap.val() === "number" ? totSnap.val() : 0;
+  const goals = Array.isArray(info.goals) && info.goals.length > 0 ? info.goals : EV_GOALS_DEF;
   return {
     ok: true,
     name: info.name || "",
@@ -741,6 +751,8 @@ exports.evInfo = evFn.https.onCall(async (data) => {
     label: term.label || "",
     now: now,
     ghosts: ghosts,
+    tot: tot,
+    goals: goals,
   };
 });
 
@@ -790,6 +802,10 @@ exports.evSubmit = evFn.https.onCall(async (data) => {
   const res = await recRef.transaction(cur => (cur ? undefined : rec));
   const saved = res.snapshot.val();
   if (!res.committed && saved && saved.m !== tid) return { ok: false, code: "bad" };
+  // みんなのたぷたぷの合計：新しく書けたときだけ足す（送り直しでは足さない）
+  if (res.committed && k > 0) {
+    await evDb().ref(`ev/${id}/tot`).set(ServerValue.increment(k));
+  }
   return evRankResult(id, div, rid, saved || rec);
 });
 
@@ -840,7 +856,7 @@ exports.evAdmin = evFn.https.onCall(async (data, context) => {
       id = crypto.randomBytes(4).toString("hex");
     } while ((await rdb.ref(`ev/${id}/info`).once("value")).exists());
     await rdb.ref().update({
-      [`ev/${id}/info`]: { name: name, h: uid, open: false, join: false, ended: false, closeAt: 0, t: now },
+      [`ev/${id}/info`]: { name: name, h: uid, open: false, join: false, ended: false, closeAt: 0, t: now, goals: EV_GOALS_DEF },
       [`evl/${id}`]: { name: name, t: now },
     });
     return { ok: true, id: id };
@@ -911,6 +927,23 @@ exports.evAdmin = evFn.https.onCall(async (data, context) => {
       if (!(await rdb.ref(`${base}/e/${data.div}/${data.rid}`).once("value")).exists()) return { ok: false, code: "norec" };
       await rdb.ref(`${base}/e/${data.div}/${data.rid}/n`).set("");
       return { ok: true };
+
+    case "setGoals": {
+      const g = data.goals;
+      if (!Array.isArray(g) || g.length < 1 || g.length > EV_GOALS_MAX ||
+          !g.every((v, i) => Number.isInteger(v) && v >= 1 && v <= EV_GOAL_LIMIT && (i === 0 || v > g[i - 1]))) {
+        return { ok: false, code: "bad" };
+      }
+      await rdb.ref(`${base}/info/goals`).set(g);
+      return { ok: true };
+    }
+
+    case "setTot": {
+      const t = data.tot;
+      if (!Number.isInteger(t) || t < 0 || t > 2000000000) return { ok: false, code: "bad" };
+      await rdb.ref(`${base}/tot`).set(t);
+      return { ok: true };
+    }
 
     case "delRec":
       if (!divOk) return { ok: false, code: "bad" };

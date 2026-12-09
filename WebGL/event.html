@@ -28,8 +28,18 @@
   #board .sub { font-size: 3.2vh; font-weight: bold; }
   #board .stt { display: inline-block; padding: 0.3vh 1.4vw; border-radius: 3vh; background: #4caf50; color: #fff; margin-left: 1vw; }
   #board .stt.closed { background: #e0574f; }
-  #board .cols { flex: 1; display: flex; gap: 2vw; margin-top: 1.5vh; min-height: 0; }
-  #board .col { flex: 1; display: flex; flex-direction: column; background: rgba(255,255,255,0.75); border-radius: 2vh; padding: 1.5vh 1vw; min-width: 0; }
+  #board .totbox { margin-top: 1vh; text-align: center; }
+  #board .tot { font-size: 6vh; font-weight: bold; }
+  #board .tot b { font-size: 1.5em; color: #e0574f; }
+  #board .bar { position: relative; height: 3vh; margin: 0.8vh auto 0; width: 60vw; background: rgba(255,255,255,0.8); border-radius: 3vh; overflow: hidden; border: 0.3vh solid #e6b800; }
+  #board .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #ffd54a, #ff9f43); transition: width 1s; }
+  #board .barx { font-size: 2.6vh; font-weight: bold; margin-top: 0.4vh; }
+  #board .tabs { display: flex; justify-content: center; gap: 1.5vw; margin-top: 1.2vh; }
+  #board .tab { padding: 0.6vh 2vw; border-radius: 3vh; font-size: 3vh; font-weight: bold; background: rgba(255,255,255,0.6); color: #8a7a68; }
+  #board .tab.on { background: #ffd54a; color: #4a3320; box-shadow: 0 0 2vh rgba(255,170,0,0.8); }
+  #board .cols { flex: 1; display: flex; gap: 2vw; margin-top: 1.2vh; min-height: 0; }
+  #board .col { display: none; flex: 1; flex-direction: column; flex-direction: column; background: rgba(255,255,255,0.75); border-radius: 2vh; padding: 1.5vh 1vw; min-width: 0; }
+  #board .col.on { display: flex; }
   #board .col h2 { font-size: 4vh; text-align: center; margin: 0 0 1vh; display: flex; align-items: center; justify-content: center; gap: 1vw; }
   #board .col h2 img.neco { height: 6vh; width: auto; }
   #board .rows { flex: 1; display: flex; flex-direction: column; gap: 0.8vh; min-height: 0; }
@@ -49,10 +59,14 @@
   #board .ctl { position: fixed; left: 0.8vw; bottom: 0.8vh; opacity: 0.55; }
   #board .ctl:hover { opacity: 1; }
   #board .ctl button { font-size: 14px; }
+  #confetti { position: fixed; inset: 0; z-index: 300; pointer-events: none; display: none; }
+  #goalpop { position: fixed; inset: 0; z-index: 310; pointer-events: none; display: none; flex-direction: column; align-items: center; justify-content: center; font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", sans-serif; }
+  #goalpop img { height: 40vh; }
+  #goalpop div { font-size: 12vh; font-weight: bold; color: #e0574f; background: rgba(255,255,255,0.9); padding: 1vh 4vw; border-radius: 4vh; }
   .hidden { display: none; }
   #msg { position: fixed; bottom: 12px; right: 12px; background: #333; color: #fff; padding: 8px 14px; border-radius: 6px; display: none; }
   .divs { display: flex; gap: 16px; flex-wrap: wrap; }
-  .divs > div { flex: 1; min-width: 320px; }
+  .divs > div { flex: 1 1 45%; min-width: 320px; }
   code { background: #eee; padding: 2px 4px; user-select: all; }
 </style>
 </head>
@@ -98,6 +112,19 @@
     </section>
 
     <section>
+      <h2>みんなの たぷたぷ <span class="muted" id="tot-now"></span></h2>
+      <div>
+        目標（カンマ区切り、小さい順に最大 5 個）<input id="goals-input" size="30">
+        <button class="main" id="btn-goals">保存</button>
+      </div>
+      <div>
+        合計を直す <input id="tot-input" type="number" min="0" style="width:120px;">
+        <button id="btn-tot">上書き</button>
+        <span class="muted">（テストのあとのゼロ戻し用。記録を消しても合計は減りません）</span>
+      </div>
+    </section>
+
+    <section>
       <h2>端末の登録</h2>
       <div>
         登録受付：<span class="state" id="join-state"></span>
@@ -117,7 +144,9 @@
       <div class="late" id="late-count"></div>
       <div class="divs">
         <div><h3 style="font-size:14px;">小学生</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-s"></tbody></table></div>
-        <div><h3 style="font-size:14px;">中学生以上</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-j"></tbody></table></div>
+        <div><h3 style="font-size:14px;">中学生・高校生</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-h"></tbody></table></div>
+        <div><h3 style="font-size:14px;">大人</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-a"></tbody></table></div>
+        <div><h3 style="font-size:14px;">シニア</h3><table><thead><tr><th>順</th><th>Kpm</th><th>名前</th><th>日付</th><th>端末</th><th></th></tr></thead><tbody id="rec-o"></tbody></table></div>
       </div>
       <div class="muted">上位 30 件を表示しています。</div>
     </section>
@@ -129,16 +158,28 @@
     <div class="ttl" id="bd-title"></div>
     <div class="sub"><span id="bd-count"></span><span class="stt" id="bd-state"></span></div>
   </div>
+  <div class="totbox">
+    <div class="tot">みんなの たぷたぷ <b id="bd-tot">0</b></div>
+    <div class="bar"><i id="bd-barfill"></i></div>
+    <div class="barx" id="bd-barx"></div>
+  </div>
+  <div class="tabs" id="bd-tabs"></div>
   <div class="cols">
-    <div class="col"><h2><img class="neco" src="event-neco.png" alt="">小学生の部</h2><div class="rows" id="bd-s"></div></div>
-    <div class="col"><h2><img class="neco" src="event-neco.png" alt="">中学生以上の部</h2><div class="rows" id="bd-j"></div></div>
+    <div class="col" id="col-s"><h2><img class="neco" src="event-neco.png" alt="">小学生の部</h2><div class="rows" id="bd-s"></div></div>
+    <div class="col" id="col-h"><h2><img class="neco" src="event-neco.png" alt="">中学生・高校生の部</h2><div class="rows" id="bd-h"></div></div>
+    <div class="col" id="col-a"><h2><img class="neco" src="event-neco.png" alt="">大人の部</h2><div class="rows" id="bd-a"></div></div>
+    <div class="col" id="col-o"><h2><img class="neco" src="event-neco.png" alt="">シニアの部</h2><div class="rows" id="bd-o"></div></div>
   </div>
   <div class="ctl">
     <button id="bd-back">もどる</button>
     <button id="bd-all" disabled>通し</button>
     <button id="bd-today">きょう</button>
+    <button id="bd-pause">とめる</button>
+    <span style="font-size:12px;">← →</span>
   </div>
 </div>
+<canvas id="confetti"></canvas>
+<div id="goalpop"><img src="event-neco.png" alt=""><div id="goalpop-text"></div></div>
 
 <div id="msg"></div>
 
@@ -155,6 +196,12 @@ import { getFunctions, httpsCallable, connectFunctionsEmulator } from "https://w
 const DB_URL = "https://necotapufb-default-rtdb.asia-southeast1.firebasedatabase.app";
 const REGION = "asia-northeast1";
 const SHOW_MAX = 30;
+const DIVS = ["s", "h", "a", "o"];                       // functions/index.js の EV_DIVS と合わせる
+const DIV_NAME = { s: "小学生", h: "中学・高校生", a: "大人", o: "シニア" };
+const ROTATE_MS = 12000;     // 1 部門を出す時間
+const EMPTY_MS = 3000;       // 記録が 0 件の部門を出す時間
+const HOLD_MS = 15000;       // 新記録が出た部門を止めて出す時間
+const GOALS_DEF = [10000, 50000, 100000];
 const LATE_MS = 15 * 60 * 1000;   // functions/index.js の EV_LATE_MS と合わせる
 const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 
@@ -307,7 +354,7 @@ function render() {
 
   const e = curData.e || {};
   let total = 0, late = 0;
-  for (const div of ["s", "j"]) {
+  for (const div of DIVS) {
     const recs = Object.entries(e[div] || {}).map(([rid, r]) => Object.assign({ rid }, r));
     total += recs.length;
     late += recs.filter(r => r.late).length;
@@ -319,6 +366,8 @@ function render() {
       `<button class="danger" data-delrec="${div}/${esc(r.rid)}">記録を消す</button></td></tr>`).join("") ||
       `<tr><td colspan="6" class="muted">なし</td></tr>`;
   }
+  $("tot-now").textContent = `（いま ${(curData.tot || 0).toLocaleString()}）`;
+  if (document.activeElement !== $("goals-input")) $("goals-input").value = goalsOf(info).join(",");
   $("rec-count").textContent = `（全部で ${total} 件）`;
   $("late-count").textContent = late ? `あとから届いた記録 ${late} 件` : "";
   renderBoard();
@@ -335,6 +384,107 @@ let seenRids = null;        // 表示済みの記録。null のあいだは最�
 const boardSig = {};        // 部門ごとの描画内容（変化の検出用）
 const glowUntil = {};       // rid → 光らせる終わりの時刻
 let wakeLock = null;
+const divCount = {};        // 部門ごとの記録の件数（空の部門を飛ばすため）
+let curIdx = 0;             // いま出している部門
+let nextAt = 0;             // 次の切り替え時刻
+let holdUntil = 0;          // 新記録で止めている終わりの時刻
+let paused = false;
+let totShown = null;        // 画面に出している合計（数え上げ中の値）
+let totTarget = 0;
+let passedGoals = null;     // 達成済みの目標（Set）
+
+function goalsOf(info) {
+  const g = info && Array.isArray(info.goals) && info.goals.length ? info.goals : GOALS_DEF;
+  return g.slice().sort((x, y) => x - y);
+}
+
+function showDiv() {
+  const cur = DIVS[curIdx];
+  $("bd-tabs").innerHTML = DIVS.map(d => `<span class="tab${d === cur ? " on" : ""}">${DIV_NAME[d]}</span>`).join("");
+  for (const d of DIVS) $(`col-${d}`).classList.toggle("on", d === cur);
+}
+
+function stepDiv(dir) {
+  const now = Date.now();
+  curIdx = (curIdx + dir + DIVS.length) % DIVS.length;
+  holdUntil = 0;
+  nextAt = now + ((divCount[DIVS[curIdx]] || 0) === 0 ? EMPTY_MS : ROTATE_MS);
+  showDiv();
+}
+
+// 自動切り替え（空の部門は短く見せて飛ばす）
+setInterval(() => {
+  if (!boardOn || paused) return;
+  const now = Date.now();
+  if (now < nextAt) return;
+  stepDiv(1);
+}, 500);
+
+function renderTotal(data, info) {
+  const goals = goalsOf(info);
+  totTarget = typeof data.tot === "number" ? data.tot : 0;
+  const key = `ev-goals-${curId}`;
+  if (passedGoals === null) {
+    passedGoals = new Set(goals.filter(g => totTarget >= g));
+    try { for (const g of JSON.parse(localStorage.getItem(key) || "[]")) passedGoals.add(g); } catch (e) { /* 無視 */ }
+    totShown = totTarget;
+  } else {
+    const crossed = goals.filter(g => totTarget >= g && !passedGoals.has(g));
+    if (crossed.length) {
+      for (const g of crossed) passedGoals.add(g);
+      celebrate(Math.max(...crossed));
+    }
+  }
+  try { localStorage.setItem(key, JSON.stringify([...passedGoals])); } catch (e) { /* 無視 */ }
+  const next = goals.find(g => totTarget < g);
+  if (next === undefined) {
+    $("bd-barfill").style.width = "100%";
+    $("bd-barx").textContent = "ぜんぶ たっせい！";
+  } else {
+    const prev = goals.filter(g => g <= totTarget).pop() || 0;
+    $("bd-barfill").style.width = `${Math.max(0, Math.min(100, (totTarget - prev) / (next - prev) * 100))}%`;
+    $("bd-barx").textContent = `${next.toLocaleString()} まで あと ${(next - totTarget).toLocaleString()}`;
+  }
+  $("bd-tot").textContent = Math.round(totShown).toLocaleString();
+}
+
+// 合計の数え上げ（約 1 秒で追いつく）
+setInterval(() => {
+  if (!boardOn || totShown === null || totShown === totTarget) return;
+  const diff = totTarget - totShown;
+  totShown = Math.abs(diff) < 1 ? totTarget : totShown + diff * 0.25;
+  $("bd-tot").textContent = Math.round(totShown).toLocaleString();
+}, 100);
+
+// 目標達成の演出：紙吹雪とねこ
+let confettiTimer = null;
+function celebrate(goal) {
+  const cv = $("confetti");
+  cv.width = innerWidth; cv.height = innerHeight;
+  cv.style.display = "block";
+  const ctx = cv.getContext("2d");
+  const colors = ["#ff5a5f", "#ffd54a", "#4caf50", "#42a5f5", "#ab47bc", "#ff9f43"];
+  const ps = Array.from({ length: 220 }, () => ({
+    x: Math.random() * cv.width, y: -Math.random() * cv.height * 0.6, vx: (Math.random() - 0.5) * 4,
+    vy: 3 + Math.random() * 5, w: 8 + Math.random() * 10, h: 6 + Math.random() * 8,
+    r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, c: colors[Math.floor(Math.random() * colors.length)],
+  }));
+  const end = Date.now() + 6000;
+  $("goalpop-text").textContent = `${goal.toLocaleString()} たっせい！`;
+  $("goalpop").style.display = "flex";
+  clearInterval(confettiTimer);
+  confettiTimer = setInterval(() => {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    for (const p of ps) {
+      p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+    }
+    if (Date.now() > end) {
+      clearInterval(confettiTimer);
+      cv.style.display = "none"; $("goalpop").style.display = "none";
+    }
+  }, 33);
+}
 
 function jstToday() {
   const d = new Date(Date.now() + 9 * 3600 * 1000);
@@ -356,7 +506,8 @@ function setBoard(on) {
   $("board").classList.toggle("on", on);
   if (on) {
     seenRids = null;
-    boardSig.s = boardSig.j = null;
+    for (const d of DIVS) boardSig[d] = null;
+    totShown = null; passedGoals = null; curIdx = 0; holdUntil = 0; nextAt = Date.now() + ROTATE_MS;
     requestWake();
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     renderBoard();
@@ -375,15 +526,20 @@ function renderBoard() {
   const firstDraw = seenRids === null;
   if (firstDraw) seenRids = new Set();
   let count = 0;
-  for (const div of ["s", "j"]) {
+  for (const div of DIVS) {
     const recs = Object.entries(e[div] || {}).map(([rid, r]) => Object.assign({ rid }, r))
       .filter(r => r && r.k > 0 && (!boardToday || r.d === today));
     count += recs.length;
     recs.sort((a, b) => b.s - a.s);
     const top = recs.slice(0, BOARD_MAX);
     for (const r of top) {
-      if (!seenRids.has(r.rid) && !firstDraw) glowUntil[r.rid] = now + GLOW_MS;
+      if (!seenRids.has(r.rid) && !firstDraw) {
+        glowUntil[r.rid] = now + GLOW_MS;
+        // トップ 10 入りの新記録：その部門へ切り替えて止める（最後に来た記録を優先）
+        curIdx = DIVS.indexOf(div); holdUntil = now + HOLD_MS; nextAt = now + HOLD_MS;
+      }
     }
+    divCount[div] = recs.length;
     for (const r of recs) seenRids.add(r.rid);
     // 2 秒ごとの再描画でアニメーションが最初からやり直しにならないよう、内容が変わったときだけ描き直す
     const html = top.length ? top.map((r, i) =>
@@ -399,6 +555,8 @@ function renderBoard() {
   const open = st === "受付中";
   $("bd-state").textContent = open ? "うけつけ中" : "しめきり";
   $("bd-state").classList.toggle("closed", !open);
+  renderTotal(curData, info);
+  showDiv();
   $("bd-all").disabled = !boardToday;
   $("bd-today").disabled = boardToday;
 }
@@ -407,7 +565,17 @@ $("btn-board").onclick = () => setBoard(true);
 $("bd-back").onclick = () => setBoard(false);
 $("bd-all").onclick = () => { boardToday = false; renderBoard(); };
 $("bd-today").onclick = () => { boardToday = true; renderBoard(); };
-document.addEventListener("keydown", ev => { if (ev.key === "Escape" && boardOn) setBoard(false); });
+$("bd-pause").onclick = () => {
+  paused = !paused;
+  $("bd-pause").textContent = paused ? "うごかす" : "とめる";
+  if (!paused) nextAt = Date.now() + ROTATE_MS;
+};
+document.addEventListener("keydown", ev => {
+  if (!boardOn) return;
+  if (ev.key === "Escape") setBoard(false);
+  else if (ev.key === "ArrowRight") stepDiv(1);
+  else if (ev.key === "ArrowLeft") stepDiv(-1);
+});
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && boardOn) setBoard(false); });
 setInterval(renderBoard, 2000);   // 光りの終了と、日付・受付状態の更新（通信はしない）
  // 待ち時間・受付状態の表示を更新する
@@ -450,6 +618,17 @@ $("btn-close").onclick = () => adminCall({ op: "close", id: curId }, "受付を�
 $("btn-join-on").onclick = () => adminCall({ op: "setJoin", id: curId, on: true }, "登録受付を ON にしました。");
 $("btn-join-off").onclick = () => adminCall({ op: "setJoin", id: curId, on: false }, "登録受付を OFF にしました。");
 $("btn-clear-pend").onclick = () => adminCall({ op: "clearPend", id: curId }, "登録待ちを消しました。");
+$("btn-goals").onclick = async () => {
+  const g = $("goals-input").value.split(/[,、\s]+/).filter(Boolean).map(Number);
+  await adminCall({ op: "setGoals", id: curId, goals: g }, "目標を保存しました。");
+};
+$("btn-tot").onclick = async () => {
+  const v = $("tot-input").value;
+  if (v === "" || !Number.isInteger(Number(v))) { toast("数字を入れてください。"); return; }
+  if (confirm(`合計を ${Number(v).toLocaleString()} に上書きします。よろしいですか？`)) {
+    await adminCall({ op: "setTot", id: curId, tot: Number(v) }, "合計を直しました。");
+  }
+};
 $("btn-end").onclick = async () => {
   if (!confirm("イベントを終了します。全端末の通行証が無効になり、もう記録を受け付けません。よろしいですか？")) return;
   await adminCall({ op: "end", id: curId }, "イベントを終了しました。");

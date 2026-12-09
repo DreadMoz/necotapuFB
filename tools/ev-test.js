@@ -181,24 +181,63 @@ async function main() {
   check("10 位に入っていない記録は断る", r.ok === false && r.code === "notop", r);
   const oldRid = uuid();
   const oldT = Date.now() - 11 * 60000;
-  await db("PUT", `ev/${id}/e/j/${oldRid}`, { k: 50, e: EQUIP, n: "", d: 20261106, t: oldT, m: pass.tid, s: 50 * 1e10 + (1e10 - Math.floor(oldT / 1000)) });
-  r = await call("evName", { ...pass, div: "j", rid: oldRid, n: "おそい" });
+  await db("PUT", `ev/${id}/e/h/${oldRid}`, { k: 50, e: EQUIP, n: "", d: 20261106, t: oldT, m: pass.tid, s: 50 * 1e10 + (1e10 - Math.floor(oldT / 1000)) });
+  r = await call("evName", { ...pass, div: "h", rid: oldRid, n: "おそい" });
   check("作って 10 分を過ぎたら断る", r.ok === false && r.code === "late", r);
 
   console.log("evInfo：ゴースト");
   r = await call("evInfo", pass);
   check("1 位は 200、10 位は 120", r.ok && r.state === "open" && r.ghosts.s.top.k === 200 && r.ghosts.s.tenth.k === 120 && r.ghosts.s.top.e === EQUIP, r);
-  check("記録が 1 件なら 10 位の代わりに最下位", r.ghosts.j.top.k === 50 && r.ghosts.j.tenth.k === 50, r.ghosts.j);
+  check("記録が 1 件なら 10 位の代わりに最下位", r.ghosts.h.top.k === 50 && r.ghosts.h.tenth.k === 50, r.ghosts.h);
+
+  console.log("部門 4 つ・合計・目標");
+  const resetGap = async () => { await db("PATCH", `ev/${id}/term/${pass.tid}`, { last: 0 }); };
+  const getTot = async () => (await call("evInfo", pass)).tot;
+  check("4 部門のゴースト欄がある", ["s", "h", "a", "o"].every(d => r.ghosts && r.ghosts[d] && r.ghosts[d].count !== undefined), r.ghosts);
+  r = await call("evInfo", pass);
+  check("目標の初期値が返る", JSON.stringify(r.goals) === "[10000,50000,100000]", r.goals);
+  const tot0 = r.tot;
+  check("合計は数値", typeof tot0 === "number", tot0);
+  await resetGap();
+  const ridA = uuid();
+  r = await call("evSubmit", { ...pass, div: "a", rid: ridA, k: 77, e: EQUIP });
+  check("大人の部門に送れる", r.ok, r);
+  check("合計に足される", (await getTot()) === tot0 + 77, await getTot());
+  r = await call("evSubmit", { ...pass, div: "a", rid: ridA, k: 77, e: EQUIP });
+  check("送り直しでは合計が増えない", r.ok && (await getTot()) === tot0 + 77, await getTot());
+  await resetGap();
+  r = await call("evSubmit", { ...pass, div: "o", rid: uuid(), k: 33, e: EQUIP });
+  check("シニアの部門に送れて合計に足される", r.ok && (await getTot()) === tot0 + 110, await getTot());
+  await resetGap();
+  r = await call("evSubmit", { ...pass, div: "j", rid: uuid(), k: 50, e: EQUIP });
+  check("旧部門 j は断る", r.ok === false && r.code === "bad", r);
+  r = await call("evAdmin", { op: "setGoals", id, goals: [100, 300, 5000] }, A);
+  check("setGoals", r.ok && JSON.stringify((await call("evInfo", pass)).goals) === "[100,300,5000]", r);
+  for (const g of [[], [5, 3], [0, 5], [1.5], [1, 2, 3, 4, 5, 6], [10000001], "x"]) {
+    r = await call("evAdmin", { op: "setGoals", id, goals: g }, A);
+    check(`setGoals の不正を断る ${JSON.stringify(g)}`, r.ok === false && r.code === "bad", r);
+  }
+  r = await call("evAdmin", { op: "setTot", id, tot: 9990 }, A);
+  check("setTot", r.ok && (await getTot()) === 9990, r);
+  for (const t of [-1, 1.5, "5"]) {
+    r = await call("evAdmin", { op: "setTot", id, tot: t }, A);
+    check(`setTot の不正を断る ${JSON.stringify(t)}`, r.ok === false && r.code === "bad", r);
+  }
+  r = await call("evAdmin", { op: "setTot", id, tot: 5 }, otherUser.idToken);
+  check("主催者でない人は setTot できない", r.error && r.error.status === "PERMISSION_DENIED", r);
+  await call("evAdmin", { op: "delRec", id, div: "a", rid: ridA }, A);
+  check("記録を消しても合計は減らない", (await getTot()) === 9990, await getTot());
 
   console.log("受付終了と猶予");
   await call("evAdmin", { op: "close", id }, A);
   await new Promise(res => setTimeout(res, 15500));
-  r = await call("evSubmit", { ...pass, div: "j", rid: uuid(), k: 90, e: EQUIP });
+  r = await call("evSubmit", { ...pass, div: "h", rid: uuid(), k: 90, e: EQUIP });
   check("受付終了後 15 分は late:true で受け付ける", r.ok && r.late === true, r);
-  const lateRecs = Object.values(await db("GET", `ev/${id}/e/j`)).filter(x => x.late);
+  check("late の記録も合計に足される", (await getTot()) === 9990 + 90, await getTot());
+  const lateRecs = Object.values(await db("GET", `ev/${id}/e/h`)).filter(x => x.late);
   check("記録に late:true が付く", lateRecs.length === 1, lateRecs);
   await db("PATCH", `ev/${id}/info`, { closedAt: Date.now() - 16 * 60000 });
-  r = await call("evSubmit", { ...pass2, div: "j", rid: uuid(), k: 90, e: EQUIP });
+  r = await call("evSubmit", { ...pass2, div: "h", rid: uuid(), k: 90, e: EQUIP });
   check("猶予を過ぎたら closed", r.ok === false && r.code === "closed", r);
   r = await call("evAdmin", { op: "open", id, closeAt: Date.now() + 3600000 }, A);
   await db("PATCH", `ev/${id}/info`, { closeAt: Date.now() - 1000 });

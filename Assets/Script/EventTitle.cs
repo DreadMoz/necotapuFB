@@ -8,7 +8,7 @@ using TMPro;
 /// イベント用のタイトル画面（TitleScene のパネル）。TitleSky が、イベントの端末のときに Begin を呼んで出す。
 /// 部門を選び、ねこを（2 回まで）かえて、スタートでタイピング（ことわざ）へ進む。
 /// タイトルに来るたびに evInfo を 1 回呼び、受付の状態を確かめる。
-/// Button の OnClick に SelectSmall / SelectBig / ChangeCat / StartChallenge / Retry をつなぐ。
+/// Button の OnClick に SelectSmall / SelectBig / SelectAdult / SelectSenior / ChangeCat / StartChallenge / Retry をつなぐ。
 /// </summary>
 public class EventTitle : MonoBehaviour
 {
@@ -19,7 +19,10 @@ public class EventTitle : MonoBehaviour
     [SerializeField] private TextMeshProUGUI labelText;            // 端末の名札（「1ばん」）
     [SerializeField] private TextMeshProUGUI messageText;          // メッセージ
     [SerializeField] private Button smallButton;        // しょうがくせい
-    [SerializeField] private Button bigButton;          // ちゅうがくせい いじょう
+    [SerializeField] private Button bigButton;          // ちゅう・こうこうせい
+    [SerializeField] private Button adultButton;        // おとな
+    [SerializeField] private Button seniorButton;       // シニア
+    [SerializeField] private TextMeshProUGUI totalText;  // みんなの たぷたぷ（なくても動く）
     [SerializeField] private Button changeCatButton;    // ねこを かえる
     [SerializeField] private TextMeshProUGUI changeCatText;
     [SerializeField] private Button startButton;
@@ -36,7 +39,7 @@ public class EventTitle : MonoBehaviour
 
     private ChibiCat cat;
     private Phase phase = Phase.Checking;
-    private string div = "";            // "s"・"j"。まだ選んでいなければ空
+    private string div = "";            // "s"・"h"・"a"・"o"。まだ選んでいなければ空
     private int changesLeft;
     private bool started = false;
     private EventManager em;
@@ -99,7 +102,27 @@ public class EventTitle : MonoBehaviour
         }
         if (eventNameText != null) eventNameText.text = msg.name ?? "";
         if (labelText != null && !string.IsNullOrEmpty(msg.label)) labelText.text = msg.label;
+        UpdateTotal(msg);
         SetPhase(msg.state == "open" ? Phase.Open : Phase.Closed);
+    }
+
+    private void UpdateTotal(EventManager.InfoMsg msg)
+    {
+        if (totalText == null) return;
+        if (msg.tot <= 0) { totalText.text = ""; return; }
+        string text = $"みんなの たぷたぷ\n{msg.tot:N0}";
+        if (msg.goals != null)
+        {
+            foreach (int g in msg.goals)
+            {
+                if (msg.tot < g)
+                {
+                    if (msg.tot * 100 >= (long)g * 95) text += $"\nもうすぐ {g:N0}！";
+                    break;
+                }
+            }
+        }
+        totalText.text = text;
     }
 
     private void SetPhase(Phase p)
@@ -114,9 +137,13 @@ public class EventTitle : MonoBehaviour
         bool usable = phase != Phase.Pass;
         SetActive(smallButton, usable);
         SetActive(bigButton, usable);
+        SetActive(adultButton, usable);
+        SetActive(seniorButton, usable);
         SetActive(changeCatButton, usable);
         if (smallButton != null) smallButton.interactable = open;
         if (bigButton != null) bigButton.interactable = open;
+        if (adultButton != null) adultButton.interactable = open;
+        if (seniorButton != null) seniorButton.interactable = open;
         SetActive(startButton, open && div != "");
         SetActive(retryButton, phase == Phase.Closed || phase == Phase.Net);
         UpdateChangeCatText();
@@ -140,7 +167,9 @@ public class EventTitle : MonoBehaviour
     // ---- ボタン ----
 
     public void SelectSmall() { SelectDiv("s"); }
-    public void SelectBig() { SelectDiv("j"); }
+    public void SelectBig() { SelectDiv("h"); }
+    public void SelectAdult() { SelectDiv("a"); }
+    public void SelectSenior() { SelectDiv("o"); }
 
     private void SelectDiv(string d)
     {
@@ -201,7 +230,9 @@ public class EventTitle : MonoBehaviour
     private void PaintDiv()
     {
         Paint(smallButton, div == "s");
-        Paint(bigButton, div == "j");
+        Paint(bigButton, div == "h");
+        Paint(adultButton, div == "a");
+        Paint(seniorButton, div == "o");
     }
 
     private void Paint(Button button, bool selected)

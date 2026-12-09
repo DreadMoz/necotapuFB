@@ -82,12 +82,23 @@ public class EventGhostSelect : MonoBehaviour
         ShowSelected();
     }
 
+    private static EventManager.GhostDiv DivOf(EventManager.GhostSet g, string code)
+    {
+        switch (code)
+        {
+            case "h": return g.h;
+            case "a": return g.a;
+            case "o": return g.o;
+            default: return g.s;
+        }
+    }
+
     // 選んだ部門の 1 位または 10 位の記録（なければ null）
     private EventManager.GhostRec FindGhost(bool top)
     {
         EventManager em = EventManager.Instance;
         if (em == null || em.Info == null || em.Info.ghosts == null) return null;
-        EventManager.GhostDiv div = (em.CurrentDiv == "j") ? em.Info.ghosts.j : em.Info.ghosts.s;
+        EventManager.GhostDiv div = DivOf(em.Info.ghosts, em.CurrentDiv);
         if (div == null || div.count <= 0) return null;
         EventManager.GhostRec rec = top ? div.top : div.tenth;
         return (rec != null && rec.k > 0 && !string.IsNullOrEmpty(rec.e)) ? rec : null;
