@@ -61,14 +61,17 @@ public static class RaceMessages
     public const string ViewPressAgain = "つぎの レースは「もういちど」を おしてね";
     public const string ViewWaitResult = "はしっているよ。けっかを まってね…";
 
-    /// <summary>観戦画面の上の行（例「あいことば 1234　さんか 38ひき」改行「3かいめ　ゴール 5 / 38匹　のこり 42びょう」）。</summary>
-    public static string ViewHeader(string code, int entrants, int round, int goals, int runners, int restSeconds)
+    /// <summary>主催者の画面に大きく出す数字の上の小さな文字。</summary>
+    public const string CodeLabel = "あいことば";
+
+    /// <summary>観戦画面の上の行（例「さんか 38ひき」改行「3かいめ　ゴール 5 / 38匹　のこり 42びょう」）。あいことばは大きな表示に出すので、ここには入れない。</summary>
+    public static string ViewHeader(int entrants, int round, int goals, int runners, int restSeconds)
     {
         string second = "";
         if (round > 0) second += $"{round}かいめ";
         if (runners > 0) second += $"　ゴール {goals} / {runners}匹";
         if (restSeconds >= 0) second += $"　のこり {restSeconds}びょう";
-        string first = $"あいことば {code}　さんか {entrants}ひき";
+        string first = $"さんか {entrants}ひき";
         return string.IsNullOrEmpty(second) ? first : first + "\n" + second.TrimStart('　');
     }
 

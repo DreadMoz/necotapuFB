@@ -156,6 +156,7 @@ public class RaceView : MonoBehaviour
     private float nextTextAt;
     private int fpsFrames;
     private float fpsSince;
+    private CodeBanner codeBanner;          // あいことばの大きな表示（実行時に作る）
 
     void Start()
     {
@@ -175,6 +176,7 @@ public class RaceView : MonoBehaviour
         if (againButton != null) againButton.onClick.AddListener(PressStart);
         if (endButton != null) endButton.onClick.AddListener(PressEnd);
 
+        codeBanner = CodeBanner.Create(headerText != null ? headerText : messageText);
         race = OnlineRace.Instance;
         if (race == null)
         {
@@ -946,8 +948,9 @@ public class RaceView : MonoBehaviour
         int runnerCount = (phase == Phase.Waiting) ? 0 : Mathf.Max(runners.Count, goals);
         int rest = -1;
         if (phase == Phase.Running && Elapsed >= 0f) rest = Mathf.Max(0, Mathf.CeilToInt(OnlineRace.RaceTime - Elapsed));
-        SetText(headerText, RaceMessages.ViewHeader(race.Code, race.ActiveEntrantCount, viewRound > 0 ? viewRound : race.Round, goals, runnerCount, rest));
+        SetText(headerText, RaceMessages.ViewHeader(race.ActiveEntrantCount, viewRound > 0 ? viewRound : race.Round, goals, runnerCount, rest));
         SetText(countText, RaceMessages.ViewShowCount(showCount));
+        UpdateCodeBanner();
 
         string line;
         if (closing && !string.IsNullOrEmpty(closingText)) line = closingText;
@@ -958,6 +961,16 @@ public class RaceView : MonoBehaviour
         else if (phase == Phase.LateWait || (phase == Phase.Waiting && race.Round > race.RoundDoneRound)) line = RaceMessages.ViewWaitResult;
         else line = (phase == Phase.Result && noResult) ? RaceMessages.NoOpponentResult + "\n" + NextLine() : NextLine();
         SetText(messageText, line);
+    }
+
+    // あいことば：待っている間（スタート前）は真ん中に特大、走っている間・発表中は右上に小さめ
+    private void UpdateCodeBanner()
+    {
+        if (codeBanner == null) return;
+        bool waiting = phase == Phase.Waiting && !startRequested && race.Round <= race.RoundDoneRound;
+        if (closing) codeBanner.Set(CodeBanner.Mode.Hidden, race.Code, null);
+        else if (waiting) codeBanner.Set(CodeBanner.Mode.Center, race.Code, RaceMessages.CodeLabel);
+        else codeBanner.Set(CodeBanner.Mode.Corner, race.Code, null);
     }
 
     // 待合室・結果のあとに出す、次にやること

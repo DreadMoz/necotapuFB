@@ -57,6 +57,7 @@ public class RaceStage : MonoBehaviour
     private bool roomClosed = false;        // スタート後にへやが消えた（もう結果は届かない）
     private float loweredBy = 0f;           // 3 匹のために自分のねこを下げている量
     private int racePrevCount = -1;         // レース：前の回に打てた数（-1 ならまだ）
+    private CodeBanner codeBanner;          // 主催者の待合室に出す、あいことばの大きな表示（実行時に作る）
     private bool hostRunning = false;       // レースの主催者：回が始まってから順位を書き終えるまで
 
     private bool IsRace => race != null && race.IsRaceRoom;
@@ -72,6 +73,7 @@ public class RaceStage : MonoBehaviour
             return;
         }
         race = OnlineRace.Instance;
+        if (race != null && race.IsHost && !race.IsRaceRoom) codeBanner = CodeBanner.Create(waitText);
         if (race == null)
         {
             Debug.LogError("RaceStage: OnlineRace が見つかりません。");
@@ -598,6 +600,7 @@ public class RaceStage : MonoBehaviour
 
     private void UpdateWaitText()
     {
+        if (closing && race != null) ShowCode(false);
         if (closing || race == null) return;
         if (IsRace)
         {
@@ -608,6 +611,7 @@ public class RaceStage : MonoBehaviour
         if (raceBegun)
         {
             SetWaitText(null);
+            ShowCode(false);
             if (startButton != null) startButton.gameObject.SetActive(false);
             return;
         }
@@ -618,7 +622,9 @@ public class RaceStage : MonoBehaviour
         else if (startRequested) line = RaceMessages.Starting;
         else if (race.IsHost) line = canStart ? RaceMessages.PressStart : RaceMessages.WaitFriend;
         else line = RaceMessages.Waiting;
-        SetWaitText($"あいことば {race.Code}\n{line}");
+        // 主催者は大きな表示に あいことば を出すので、ここには入れない（子どもの待合室はそのまま）
+        SetWaitText(race.IsHost ? line : $"あいことば {race.Code}\n{line}");
+        ShowCode(race.IsHost && !closing);
 
         if (startButton != null)
         {
@@ -668,6 +674,12 @@ public class RaceStage : MonoBehaviour
         else if (race.LastRaceCount >= 0) wait = RaceMessages.WaitNextRace;
         else wait = RaceMessages.Waiting;
         SetWaitText($"あいことば {race.Code}\n{wait}");
+    }
+
+    private void ShowCode(bool show)
+    {
+        if (codeBanner == null) return;
+        codeBanner.Set(show ? CodeBanner.Mode.Center : CodeBanner.Mode.Hidden, race.Code, RaceMessages.CodeLabel);
     }
 
     private void SetRankText(string text)
