@@ -40,6 +40,7 @@ public class Player : MonoBehaviour
     [SerializeField] private Setting setting;
     [SerializeField] private CollectionMedal collection;
     public Ranking rankingWindow;
+    [SerializeField] private EventGigaReception eventGigaReception; // なら共育フェスの受付ウィンドウ（イベントねこ EventGigaNeko で開く）
     [SerializeField] private RaceReception raceReception;   // ネット対戦の受付ウィンドウ（入口のひつじ RaceSheep で開く）
     [SerializeField] private Transform arenaSpawn;          // ネット対戦のあとに戻る、闘技場前の位置
 
@@ -347,7 +348,8 @@ public class Player : MonoBehaviour
         }
         // ダメージまたは"Hi"アニメーション中またはウィンドウを開いたときはプレイヤーの位置を固定
         if (animator.GetCurrentAnimatorStateInfo(0).IsName("Damage") || animator.GetCurrentAnimatorStateInfo(0).IsName("Hi") || gm.getWindowOpen()
-            || (raceReception != null && raceReception.IsOpen))
+            || (raceReception != null && raceReception.IsOpen)
+            || (eventGigaReception != null && eventGigaReception.IsOpen))
         {
             agent.ResetPath(); // 目的地を解除する
             agent.velocity = Vector3.zero; // 速度を0にする
@@ -490,6 +492,21 @@ public class Player : MonoBehaviour
                 raceReception.Open();
                 RaceSheep sheep = col.gameObject.GetComponent<RaceSheep>();
                 if (sheep != null) sheep.Talk(transform);     // ひつじがこちらを向いてジャンプする
+            }
+        }
+        else if (col.gameObject.name == "EventGigaNeko")
+        {
+            // なら共育フェスのイベントねこ：受付ウィンドウを開く
+            if (!gm.getWindowOpen() && eventGigaReception != null && !eventGigaReception.IsOpen
+                && (raceReception == null || !raceReception.IsOpen))
+            {
+                rb.velocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+                animator.SetTrigger("Hi");
+                agent.destination = this.transform.position;
+                eventGigaReception.Open();
+                EventGigaNeko neko = col.gameObject.GetComponent<EventGigaNeko>();
+                if (neko != null) neko.Talk(transform);
             }
         }
         else if (col.gameObject.name == "ShopDoor")
