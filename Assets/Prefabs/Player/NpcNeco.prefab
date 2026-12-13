@@ -131,6 +131,14 @@ PrefabInstance:
   m_Modification:
     m_TransformParent: {fileID: 2286176791733019851}
     m_Modifications:
+    - target: {fileID: 3308329992903724653, guid: 75a119e77f76a4224b808860dd6c2d16, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3612258362914741354, guid: 75a119e77f76a4224b808860dd6c2d16, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 4825930753644073805, guid: 75a119e77f76a4224b808860dd6c2d16, type: 3}
       propertyPath: m_Name
       value: neco
@@ -177,6 +185,10 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5232695948348621649, guid: 75a119e77f76a4224b808860dd6c2d16, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8716459727528191338, guid: 75a119e77f76a4224b808860dd6c2d16, type: 3}
+      propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
