@@ -55,7 +55,8 @@ public class RaceView : MonoBehaviour
     [SerializeField] private float fanAngle = 70f;          // 扇の広がり（全体の角度）
     [SerializeField] private int fanRows = 3;               // 距離をずらす列の数
     [SerializeField] private float fanRowStep = 1.5f;       // 1 列ごとの距離のずれ
-    [SerializeField] private float fanFacing = 0f;          // ねこの向きの補正（度）
+    [SerializeField] private float fanFacing = 0f;
+    [SerializeField] private float fanAlignProgress = 0.15f;    // コースのこの割合まで進むと、列のずれがなくなり、打った数が多いほど右に並ぶ          // ねこの向きの補正（度）
 
     [Header("コースの進み方（TypingSoft と同じ考え方）")]
     [SerializeField] private float courseExpectedRatio = 0.8f;      // 基準の打鍵数でコースのどこまで進むか
@@ -81,7 +82,12 @@ public class RaceView : MonoBehaviour
     [SerializeField] private float closedReturnDelay = 3f;  // へやが消えてから闘技場前に戻るまでの秒数
 
     [Header("アニメ（今の速さ ÷ その子のふだんの速さ。歩くのはこけたあとと、下がるときだけ）")]
-    [SerializeField] private float runAboveRatio = 1.15f;   // これより大きいと「全力で走る（Run）」
+    [SerializeField] private float runAboveRatio = 1.15f;   // （使っていない。段階は Run Stage Ratios で決める）
+    // 走り方の段階（2026-12-13 隊長の指示：基本は全力。歩く・ゆっくりはまれに）
+    // 速さの比が 1 つ目より小さい：走る（Move）、2 つ目まで：全力×1.5、3 つ目まで：全力×2、それより上：全力×3
+    [SerializeField] private float[] runStageRatios = { 0.5f, 0.85f, 1.1f };
+    [SerializeField] private float[] runStageSpeeds = { 1.5f, 1.5f, 2f, 3f };
+    [SerializeField] private float getUpWalkSeconds = 1.5f; // こけたあと歩く秒数   // これより大きいと「全力で走る（Run）」
     [SerializeField] private float animSpeedMin = 0.6f;
     [SerializeField] private float animSpeedMax = 2.0f;
     [SerializeField] private float startDelayMax = 0.8f;    // スタートのあと、走り出すまでの遅れ（0〜この秒数でばらす）
@@ -128,6 +134,7 @@ public class RaceView : MonoBehaviour
         public float runAt = -1f;   // この時刻に走り出す（-1 なし）
         public float endAt = -1f;   // この時刻にこちらを向いてアクションする（-1 なし）
         public int animState = -1;
+        public int runStage = -1;   // 今の走り方の段階
         public float animChangedAt = -999f;
         public float alertAt = -1f;
         public float fallUntil = -1f;
@@ -638,6 +645,7 @@ public class RaceView : MonoBehaviour
         c.retreating = true;
         c.retreatUntil = Time.time + retreatTime;
         PlayAnim(c, AnimRun, 0.25f);
+        if (c.animator != null) c.animator.SetFloat(AnimSpeedParams[AnimRun], 2f * c.animRate);
     }
 
     // 下がっている途中で上位に戻った：下がった分を、後ろから追いつく分に置き換える
@@ -713,7 +721,12 @@ public class RaceView : MonoBehaviour
         float spread = Mathf.Repeat(c.slot * 0.618034f, 1f) - 0.5f;     // 匹数に関係なく、均等に散らす
         int row = c.slot % Mathf.Max(1, fanRows);
         Vector3 dir = Quaternion.AngleAxis(spread * fanAngle, Vector3.up) * -fanCenter.forward;
-        float radius = Mathf.Lerp(fanStartRadius, fanGoalRadius, progress) + row * fanRowStep
+        // スタートは列ごとにばらけ、少し進むと列のずれがなくなる。
+        // そのあとは中心から横方向の距離で並べるので、打った数が多いねこほど必ず右（中心寄り）にいる
+        float align = Mathf.Clamp01(progress / Mathf.Max(0.01f, fanAlignProgress));
+        float distance = Mathf.Lerp(fanStartRadius, fanGoalRadius, progress) + row * fanRowStep * (1f - align);
+        float cos = Mathf.Cos(spread * fanAngle * Mathf.Deg2Rad);
+        float radius = distance / Mathf.Lerp(1f, cos, align)
             - c.retreatOffset - c.appearOffset;     // 下がる・追いつくは外へ
         Transform t = c.obj.transform;
         t.position = fanCenter.position + dir * radius;
@@ -841,36 +854,58 @@ public class RaceView : MonoBehaviour
         c.alertAt = -1f;
         c.runAt = -1f;
         float ratio = (c.track != null) ? c.track.PaceRatio : 1f;
-        PlayAnim(c, ChooseAnim(c, ratio), 0.25f, Random.Range(0f, 0.6f));    // 足の動きがそろわないように、途中から始める
+        int stage = Mathf.Max(1, RunStage(ratio, -1));     // 走り出しは全力から
+        PlayAnim(c, (stage == 0) ? AnimMove : AnimRun, 0.25f, Random.Range(0f, 0.6f));    // 足の動きがそろわないように、途中から始める
+        SetRunStage(c, stage);
     }
 
     private void UpdateRunAnim(CatView c)
     {
         if (c.animator == null || !c.animator.isActiveAndEnabled) return;
-        // こけている間はこけるアニメのまま。起き上がったら、しばらく歩いてから走り出す
+        // こけている間はこけるアニメのまま。起き上がったら、少しだけ歩いてから走り出す
         if (Time.time < c.fallUntil) return;
         if (c.appearOffset < 0f) return;    // 後ろから追いつく間は全力のまま
-        float ratio = c.track.PaceRatio;
-        if (c.animState == AnimFall) PlayAnim(c, AnimWalk, 0.25f);
+        if (c.animState == AnimFall)
+        {
+            PlayAnim(c, AnimWalk, 0.2f);
+            c.runStage = -1;
+        }
         if (Time.time < c.walkUntil)
         {
-            c.animator.SetFloat(AnimSpeedParams[AnimWalk], Mathf.Clamp(ratio, animSpeedMin, animSpeedMax) * c.animRate);
+            c.animator.SetFloat(AnimSpeedParams[AnimWalk], 1.5f * c.animRate);
             return;
         }
-        int wanted = ChooseAnim(c, ratio);
-        if (wanted != c.animState && Time.time - c.animChangedAt >= animHoldTime) PlayAnim(c, wanted, 0.25f);
-        if (c.animState >= 0 && c.animState < AnimSpeedParams.Length)
+        int wanted = RunStage(c.track.PaceRatio, c.runStage);
+        if (c.runStage < 0 || (wanted != c.runStage && Time.time - c.animChangedAt >= animHoldTime))
         {
-            c.animator.SetFloat(AnimSpeedParams[c.animState], Mathf.Clamp(ratio, animSpeedMin, animSpeedMax) * c.animRate);
+            // 1 段ずつ上がり下がりする
+            int next = (c.runStage < 0) ? wanted : c.runStage + (wanted > c.runStage ? 1 : -1);
+            SetRunStage(c, next);
         }
     }
 
-    // 速さの比からアニメを選ぶ（歩くのはこけたあとだけ）。境目には少し余裕を持たせる
-    private int ChooseAnim(CatView c, float ratio)
+    // 速さの比から走り方の段階を決める（今の段階の境目には少し余裕を持たせる）
+    private int RunStage(float ratio, int current)
     {
         const float margin = 0.05f;
-        float runLine = runAboveRatio - (c.animState == AnimRun ? margin : 0f);
-        return (ratio > runLine) ? AnimRun : AnimMove;
+        int stage = 0;
+        while (stage < runStageRatios.Length)
+        {
+            float line = runStageRatios[stage] + ((current == stage) ? margin : 0f) - ((current == stage + 1) ? margin : 0f);
+            if (ratio < line) break;
+            stage++;
+        }
+        return stage;
+    }
+
+    private void SetRunStage(CatView c, int stage)
+    {
+        stage = Mathf.Clamp(stage, 0, runStageSpeeds.Length - 1);
+        int anim = (stage == 0) ? AnimMove : AnimRun;
+        if (anim != c.animState) PlayAnim(c, anim, 0.25f);
+        else c.animChangedAt = Time.time;
+        c.runStage = stage;
+        c.animator.SetFloat(AnimSpeedParams[anim], runStageSpeeds[stage] * c.animRate);
     }
 
     // ペースが急に落ちていたら、こけるアニメを始めて true を返す（出しているねこだけ）
@@ -881,15 +916,15 @@ public class RaceView : MonoBehaviour
         if (Time.time - c.lastFallAt < fallInterval || fallStateNames.Length == 0) return false;
         float drop = before - after;
         int kind;
+        // こけるときは思いっきり（つまずく Damage は使わない）
         if (drop >= hardFallDrop) kind = 2;
-        else if (drop >= fallDrop) kind = 1;
-        else if (drop >= stumbleDrop) kind = 0;
+        else if (drop >= stumbleDrop) kind = 1;
         else return false;
         kind = Mathf.Clamp(kind, 0, fallStateNames.Length - 1);
         stopTime = (kind < fallDurations.Length) ? fallDurations[kind] : 1f;
         c.lastFallAt = Time.time;
         c.fallUntil = Time.time + stopTime;
-        c.walkUntil = c.fallUntil + getUpWalkTime;
+        c.walkUntil = c.fallUntil + getUpWalkSeconds;
         ResetBools(c.animator);
         c.animator.CrossFadeInFixedTime(fallStateNames[kind], 0.1f, 0);
         c.animState = AnimFall;

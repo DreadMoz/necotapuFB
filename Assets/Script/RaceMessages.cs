@@ -11,7 +11,7 @@ public static class RaceMessages
         {
             case "guest": return "ゲストでは あそべないよ。ログインしてね";
             case "limit": return "きょうの たいせんは おしまい。また あしたね";
-            case "wait": return "すこし まってから つくってね";
+            case "wait": return "へやを つくれるのは 1ぷんに 1かいだよ。1ぷん まってから もういちど つくってね";
             case "used": return "その あいことばは いま つかわれているよ";
             case "badcode": return "メ〜メ〜 すうじを 4つ いれてね";
             case "notfound": return "その あいことばの へやは ないよ";
