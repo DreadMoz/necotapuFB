@@ -100,6 +100,7 @@ public class RaceView : MonoBehaviour
     [SerializeField] private float fallDrop = 0.5f;
     [SerializeField] private float hardFallDrop = 0.8f;
     [SerializeField] private float fallInterval = 10f;
+    [SerializeField] private float fallDelayMax = 3.5f;     // こけるまでの遅れ（0〜この秒数でばらす。数は 5 秒ごとに全員同時に届くため）
     [SerializeField] private float getUpWalkTime = 1.5f;
     [SerializeField] private float afterFallSpeed = 0.4f;
     [SerializeField] private string[] fallStateNames = { "Damage", "DieA", "DieB" };
@@ -140,6 +141,8 @@ public class RaceView : MonoBehaviour
         public float fallUntil = -1f;
         public float walkUntil = -1f;
         public float lastFallAt = -999f;
+        public float fallAt = -1f;      // この時刻にこける（-1 なし）
+        public int fallKind;
     }
 
     private OnlineRace race;
@@ -394,10 +397,7 @@ public class RaceView : MonoBehaviour
         bool hadSample = c.track.SampleCount > 0;     // 最初の数（出だしの 5 秒）は比べない
         float before = c.track.SampleRatio;
         c.track.AddSample(elapsed, info.count);
-        if (hadSample && TryFall(c, before, c.track.SampleRatio, out float stopTime))
-        {
-            c.track.Hold(elapsed, stopTime, getUpWalkTime, afterFallSpeed);
-        }
+        if (hadSample) TryFall(c, before, c.track.SampleRatio);
     }
 
     private void OnEntrantFinal(OnlineRace.EntrantInfo info)
@@ -435,6 +435,7 @@ public class RaceView : MonoBehaviour
             c.fallUntil = -1f;
             c.walkUntil = -1f;
             c.lastFallAt = -999f;
+            c.fallAt = -1f;
             if (c.info != null && !c.info.gone) runners.Add(c.id);
         }
         runners.Sort();
@@ -525,6 +526,7 @@ public class RaceView : MonoBehaviour
                 continue;
             }
             allDone = false;
+            UpdateFall(c);
             if (c.runAt > 0f)
             {
                 if (Time.time < c.runAt) continue;
@@ -908,28 +910,35 @@ public class RaceView : MonoBehaviour
         c.animator.SetFloat(AnimSpeedParams[anim], runStageSpeeds[stage] * c.animRate);
     }
 
-    // ペースが急に落ちていたら、こけるアニメを始めて true を返す（出しているねこだけ）
-    private bool TryFall(CatView c, float before, float after, out float stopTime)
+    // ペースが急に落ちていたら、少しあとにこけるよう予約する（出しているねこだけ）。
+    // 数は 5 秒ごとに全員同時に届くので、こける時刻を 0〜fallDelayMax 秒ばらす
+    private void TryFall(CatView c, float before, float after)
     {
-        stopTime = 0f;
-        if (!c.shown || c.retreating || c.finished || c.animator == null || !c.animator.isActiveAndEnabled) return false;
-        if (Time.time - c.lastFallAt < fallInterval || fallStateNames.Length == 0) return false;
-        float drop = before - after;
-        int kind;
-        // こけるときは思いっきり（つまずく Damage は使わない）
-        if (drop >= hardFallDrop) kind = 2;
-        else if (drop >= stumbleDrop) kind = 1;
-        else return false;
-        kind = Mathf.Clamp(kind, 0, fallStateNames.Length - 1);
-        stopTime = (kind < fallDurations.Length) ? fallDurations[kind] : 1f;
+        if (!c.shown || c.retreating || c.finished || c.fallAt > 0f) return;
+        if (Time.time - c.lastFallAt < fallInterval || fallStateNames.Length == 0) return;
+        if (before - after < stumbleDrop) return;
+        // こけるときは思いっきり（つまずく Damage は使わない）。
+        // 全力×2 以上で走っていたら DieB（die2）、それより遅ければ DieA（die1）。主人公のこけ方と同じ考え方
+        c.fallKind = Mathf.Clamp((c.runStage >= 2) ? 2 : 1, 0, fallStateNames.Length - 1);
         c.lastFallAt = Time.time;
+        c.fallAt = Time.time + Random.Range(0f, fallDelayMax);
+    }
+
+    // 予約した時刻になったらこける
+    private void UpdateFall(CatView c)
+    {
+        if (c.fallAt < 0f || Time.time < c.fallAt) return;
+        c.fallAt = -1f;
+        if (!c.shown || c.retreating || c.finished || c.track == null || c.animator == null || !c.animator.isActiveAndEnabled) return;
+        int kind = c.fallKind;
+        float stopTime = (kind < fallDurations.Length) ? fallDurations[kind] : 1f;
         c.fallUntil = Time.time + stopTime;
         c.walkUntil = c.fallUntil + getUpWalkSeconds;
+        c.track.Hold(Elapsed, stopTime, getUpWalkTime, afterFallSpeed);
         ResetBools(c.animator);
         c.animator.CrossFadeInFixedTime(fallStateNames[kind], 0.1f, 0);
         c.animState = AnimFall;
         c.animChangedAt = Time.time;
-        return true;
     }
 
     private void FinishCat(CatView c)

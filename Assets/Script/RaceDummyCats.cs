@@ -422,7 +422,8 @@ public class RaceDummyCats : MonoBehaviour
         if (d.falls.Count == 0 || time < d.falls[0] || fallStateNames.Length == 0) return false;
 
         d.falls.RemoveAt(0);
-        int kind = Random.Range(0, fallStateNames.Length);
+        // こけるときは思いっきり（die1・die2 と同じ DieA・DieB。つまずく Damage は使わない）
+        int kind = Random.Range(Mathf.Min(1, fallStateNames.Length - 1), fallStateNames.Length);
         d.fallUntil = time + ((kind < fallDurations.Length) ? fallDurations[kind] : 1f);
         d.speed = 0f;
         if (d.animator != null && d.animator.isActiveAndEnabled)
