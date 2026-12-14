@@ -10,6 +10,7 @@ using TMPro;
 /// Kpm を出して記録を送り、10 位以内なら名前（ひらがな 6 文字まで）を入れてもらう。
 /// 10 位に入らなければ「10位まで あと ○」。送れなければ「つながったら のります」（送り直しは JavaScript が行う）。
 /// 正解率が低くて Kpm が 0 のときは、記録を送らず名前も出さない。
+/// 小学生（s）・中高生（h）の部は、名前を決めたあと続けて学校を選ぶ（SchoolPicker）。大人・シニアの部は聞かない。
 /// 一定時間たつか Enter で、イベントのタイトル（TitleScene）に戻る。
 /// キーは TypingSoft から HandleKey で受け取る（結果を出している間だけ）。
 /// </summary>
@@ -30,7 +31,9 @@ public class EventResult : MonoBehaviour
 
     private const string NoNameText = "ななしのねこ";
 
-    private enum State { Hidden, Sending, NameInput, Waiting }
+    private const string SchoolPrompt = "がっこうの なまえを ローマじで うってね（れい：miyake）";
+
+    private enum State { Hidden, Sending, NameInput, SchoolInput, Waiting }
 
     private State state = State.Hidden;
     private string rid;
@@ -40,6 +43,8 @@ public class EventResult : MonoBehaviour
     private bool confirming;            // 名前の確認中（Enter：けってい／Backspace：なおす）
     private string confirmName = "";    // 確認中の名前
     private string inputMessage = "";   // 名前入力中のメッセージ（なおすときに戻す）
+    private string decidedName = "";    // 決めた名前（学校を選び終えてから、一緒に送る）
+    private SchoolPicker schoolPicker;
     private float returnAt = -1f;       // この時刻（Time.unscaledTime）にタイトルへ戻る
     private float acceptKeysAt;
     private RomajiKanaInput kana;
@@ -185,6 +190,12 @@ public class EventResult : MonoBehaviour
         if (state == State.Hidden || leaving) return;
         if (Time.unscaledTime < acceptKeysAt) return;
 
+        if (state == State.SchoolInput)
+        {
+            if (schoolPicker != null) { schoolPicker.HandleKey(key); Touch(); }
+            return;
+        }
+
         if (state == State.NameInput && !nameDecided && confirming)
         {
             if (key == "Enter") DecideName(confirmName);
@@ -243,9 +254,43 @@ public class EventResult : MonoBehaviour
         else
         {
             if (nameText != null) nameText.text = name;
+            if (AsksSchool() && StartSchoolInput(name)) return;
             em.SubmitName(div, rid, name);
             SetMessage("なまえを おくったよ！ Enter で もどるよ");
         }
+        returnAt = Time.unscaledTime + returnSecondsNoName;
+    }
+
+    // 学校を聞くのは、小学生（s）と中高生（h）の部だけ
+    private bool AsksSchool()
+    {
+        return div == "s" || div == "h";
+    }
+
+    // 学校を選ぶ画面を開く。作れなければ false（学校なしで名前だけ送る）
+    private bool StartSchoolInput(string name)
+    {
+        if (schoolPicker == null) schoolPicker = SchoolPicker.Create(nameText);
+        if (schoolPicker == null) return false;
+        decidedName = name;
+        state = State.SchoolInput;
+        Touch();
+        schoolPicker.Open(SchoolPrompt, OnSchoolChosen);
+        return true;
+    }
+
+    private void OnSchoolChosen(string code)
+    {
+        if (state != State.SchoolInput) return;
+        em.SubmitName(div, rid, decidedName, code);
+        FinishAfterSchool();
+    }
+
+    private void FinishAfterSchool()
+    {
+        state = State.NameInput;        // 名前を決めたあとの状態に戻す（Enter でタイトルへ）
+        nameDecided = true;
+        SetMessage("なまえを おくったよ！ Enter で もどるよ");
         returnAt = Time.unscaledTime + returnSecondsNoName;
     }
 
@@ -254,6 +299,12 @@ public class EventResult : MonoBehaviour
         if (state == State.Hidden || leaving || returnAt < 0f) return;
         if (Time.unscaledTime >= returnAt)
         {
+            if (state == State.SchoolInput)
+            {
+                // 学校を選んでいる途中で時間切れ：学校なしのまま、名前だけ送る
+                if (schoolPicker != null) schoolPicker.Close();
+                em.SubmitName(div, rid, decidedName);
+            }
             if (state == State.NameInput && !nameDecided)
             {
                 // 名前を入れている途中（または確認中）で時間切れ：入れたところまでを名前として送る

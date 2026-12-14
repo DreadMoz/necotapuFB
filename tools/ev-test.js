@@ -179,6 +179,23 @@ async function main() {
   check("ほかの端末の記録には付けられない", r.ok === false && r.code === "bad", r);
   r = await call("evName", { ...pass, div: "s", rid: rid1, n: "したい" });
   check("10 位に入っていない記録は断る", r.ok === false && r.code === "notop", r);
+  console.log("evName：学校（c）");
+  const recS = () => db("GET", `ev/${id}/e/s/${rid2}`);
+  r = await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: "B129210000016" });
+  check("小学生の部：正しい code を保存する", r.ok && (await recS()).c === "B129210000016", r);
+  r = await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: "OTHER" });
+  check("OTHER を保存する", r.ok && (await recS()).c === "OTHER", r);
+  r = await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: "" });
+  check("空なら所属なし（c を持たない）", r.ok && (await recS()).c === undefined, await recS());
+  await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: "OTHER" });
+  r = await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ" });
+  check("c を付けずに送ると c は消える", r.ok && (await recS()).c === undefined, await recS());
+  await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: "B129210000016" });
+  for (const bad of ["b129210000016", "B12921000001", "B1292100000160", "other", "OTHERS", "X", 123, {}, "B129210000016 "]) {
+    r = await call("evName", { ...pass2, div: "s", rid: rid2, n: "ねこ", c: bad });
+    check(`形式違いの c を断る ${JSON.stringify(bad)}`, r.ok === false && r.code === "bad", r);
+  }
+  check("断ったあとも、前の c は変わらない", (await recS()).c === "B129210000016", await recS());
   const oldRid = uuid();
   const oldT = Date.now() - 11 * 60000;
   await db("PUT", `ev/${id}/e/h/${oldRid}`, { k: 50, e: EQUIP, n: "", d: 20261106, t: oldT, m: pass.tid, s: 50 * 1e10 + (1e10 - Math.floor(oldT / 1000)) });
@@ -202,6 +219,8 @@ async function main() {
   const ridA = uuid();
   r = await call("evSubmit", { ...pass, div: "a", rid: ridA, k: 77, e: EQUIP });
   check("大人の部門に送れる", r.ok, r);
+  r = await call("evName", { ...pass, div: "a", rid: ridA, n: "おとな", c: "B129210000016" });
+  check("大人の部門は c が来ても保存しない", r.ok && (await db("GET", `ev/${id}/e/a/${ridA}`)).c === undefined && (await db("GET", `ev/${id}/e/a/${ridA}/n`)) === "おとな", r);
   check("合計に足される", (await getTot()) === tot0 + 77, await getTot());
   r = await call("evSubmit", { ...pass, div: "a", rid: ridA, k: 77, e: EQUIP });
   check("送り直しでは合計が増えない", r.ok && (await getTot()) === tot0 + 77, await getTot());
@@ -247,6 +266,7 @@ async function main() {
   console.log("管理：名前・記録・端末の取り消し");
   r = await call("evAdmin", { op: "delName", id, div: "s", rid: rid2 }, A);
   check("名前を消す", r.ok && (await db("GET", `ev/${id}/e/s/${rid2}/n`)) === "", r);
+  check("名前を消すと学校も消える", (await db("GET", `ev/${id}/e/s/${rid2}/c`)) === null, await db("GET", `ev/${id}/e/s/${rid2}`));
   r = await call("evAdmin", { op: "delRec", id, div: "s", rid: rid1 }, A);
   check("記録を消す", r.ok && (await db("GET", `ev/${id}/e/s/${rid1}`)) === null, r);
   r = await call("evAdmin", { op: "revoke", id, tid: pass2.tid }, A);

@@ -591,6 +591,7 @@ const EV_RE_TOK = /^[A-Za-z0-9_-]{43}$/;
 const EV_RE_RID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EV_RE_EQUIP = /^-?\d{1,6}(,-?\d{1,6}){7}$/;
 const EV_RE_NAME = /^[ぁ-んー]{1,6}$/;
+const EV_RE_SCHOOL = /^([A-Z][0-9]{12}|OTHER)$/;   // 学校の code（文部科学省の学校コード、または OTHER）。空は所属なし
 
 function evDb() {
   return admin.app().database(RACE_DB_URL);
@@ -809,14 +810,16 @@ exports.evSubmit = evFn.https.onCall(async (data) => {
   return evRankResult(id, div, rid, saved || rec);
 });
 
-// 端末：10 位以内の記録に名前を付ける
+// 端末：10 位以内の記録に名前（と、小学生・中高生の部は学校の code）を付ける
 exports.evName = evFn.https.onCall(async (data) => {
   const id = data && data.id;
   const info = await evGetInfo(id);
   if (!info || info.ended) return { ok: false, code: "ended" };
   const { tid, tok, div, rid, n } = data;
+  const c = data.c === undefined || data.c === null ? "" : data.c;
   if (!evIsDiv(div) || typeof rid !== "string" || !EV_RE_RID.test(rid) ||
-      typeof n !== "string" || !EV_RE_NAME.test(n)) {
+      typeof n !== "string" || !EV_RE_NAME.test(n) ||
+      typeof c !== "string" || (c !== "" && !EV_RE_SCHOOL.test(c))) {
     return { ok: false, code: "bad" };
   }
   const term = await evCheckPass(id, tid, tok);
@@ -829,7 +832,8 @@ exports.evName = evFn.https.onCall(async (data) => {
   if (Date.now() - rec.t > EV_NAME_MS) return { ok: false, code: "late" };
   const top = await evTop(id, div);
   if (!top.some(r => r.rid === rid)) return { ok: false, code: "notop" };
-  await recRef.child("n").set(n);
+  // 学校は小学生（s）・中高生（h）の部だけ保存する。空のときは何も持たない
+  await recRef.update({ n: n, c: (div === "s" || div === "h") && c !== "" ? c : null });
   return { ok: true };
 });
 
@@ -925,7 +929,7 @@ exports.evAdmin = evFn.https.onCall(async (data, context) => {
     case "delName":
       if (!divOk) return { ok: false, code: "bad" };
       if (!(await rdb.ref(`${base}/e/${data.div}/${data.rid}`).once("value")).exists()) return { ok: false, code: "norec" };
-      await rdb.ref(`${base}/e/${data.div}/${data.rid}/n`).set("");
+      await rdb.ref(`${base}/e/${data.div}/${data.rid}`).update({ n: "", c: null });   // 名前と一緒に学校も消す
       return { ok: true };
 
     case "setGoals": {

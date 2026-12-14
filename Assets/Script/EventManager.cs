@@ -16,7 +16,7 @@ public class EventManager : MonoBehaviour
     [DllImport("__Internal")] private static extern string EvGetPassJslib();
     [DllImport("__Internal")] private static extern void EvInfoJslib();
     [DllImport("__Internal")] private static extern void EvSubmitJslib(string div, string rid, int k, string e);
-    [DllImport("__Internal")] private static extern void EvNameJslib(string div, string rid, string n);
+    [DllImport("__Internal")] private static extern void EvNameJslib(string div, string rid, string n, string c);
     [DllImport("__Internal")] private static extern void EvForgetPassJslib();
 #endif
 
@@ -172,13 +172,13 @@ public class EventManager : MonoBehaviour
 #endif
     }
 
-    /// <summary>名前を送る。記録が送れてから JavaScript が送る。</summary>
-    public void SubmitName(string div, string rid, string name)
+    /// <summary>名前を送る。記録が送れてから JavaScript が送る。school は学校の code（「その他」は OTHER、聞かないときは空）。</summary>
+    public void SubmitName(string div, string rid, string name, string school = "")
     {
 #if UNITY_EDITOR
-        Debug.Log($"EventManager（エディタ）：名前を送ります div={div} rid={rid} name={name}");
+        Debug.Log($"EventManager（エディタ）：名前を送ります div={div} rid={rid} name={name} school={school}");
 #elif UNITY_WEBGL
-        EvNameJslib(div, rid, name);
+        EvNameJslib(div, rid, name, school ?? "");
 #endif
     }
 

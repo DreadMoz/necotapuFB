@@ -1510,9 +1510,16 @@
                 return;
             }
 
+            // 上下の矢印キー（イベントの学校選び用。TypingSoft は結果を出している間だけ使う）
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                window.unityInstance.SendMessage('TypingSoft', 'HandleExternalInput', event.key);
+                event.preventDefault();
+                return;
+            }
+
             // 単一文字キー (記号含む: @, [, ], a, A, etc.)
             // Shiftなどの修飾キー単体は length > 1 なので除外される
-            // F1, ArrowUp なども length > 1 なので除外される
+            // F1 なども length > 1 なので除外される
             if (event.key.length === 1) {
                 // イベントをUnityに送信
                 window.unityInstance.SendMessage('TypingSoft', 'HandleExternalInput', event.key);
@@ -1696,7 +1703,7 @@
                     try {
                         res = item.t === "s"
                             ? await evCall("evSubmit", { div: item.div, rid: item.rid, k: item.k, e: item.e })
-                            : await evCall("evName", { div: item.div, rid: item.rid, n: item.n });
+                            : await evCall("evName", { div: item.div, rid: item.rid, n: item.n, c: item.c || "" });
                     } catch (e) {
                         addLog(`⚠️ イベントの送信に失敗（あとで送り直します）: ${e.message}`);
                         if (item.t === "s") evSendToUnity("OnEvSubmit", { ok: false, code: "net", rid: item.rid });
@@ -1756,9 +1763,9 @@
             evPump();
         };
 
-        window.evNameFromUnity = function(div, rid, n) {
+        window.evNameFromUnity = function(div, rid, n, c) {
             const q = evLoadQueue();
-            if (!q.some(x => x.t === "n" && x.rid === rid)) q.push({ t: "n", div: div, rid: rid, n: n });
+            if (!q.some(x => x.t === "n" && x.rid === rid)) q.push({ t: "n", div: div, rid: rid, n: n, c: c || "" });
             evSaveQueue(q);
             evPump();
         };

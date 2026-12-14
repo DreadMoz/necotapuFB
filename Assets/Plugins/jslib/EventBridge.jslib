@@ -32,9 +32,10 @@ mergeInto(LibraryManager.library, {
         }
     },
 
-    EvNameJslib: function(div, rid, n) {
+    // c は学校の code（「その他」は OTHER、聞かないときは空）
+    EvNameJslib: function(div, rid, n, c) {
         if (typeof window.evNameFromUnity === "function") {
-            window.evNameFromUnity(UTF8ToString(div), UTF8ToString(rid), UTF8ToString(n));
+            window.evNameFromUnity(UTF8ToString(div), UTF8ToString(rid), UTF8ToString(n), UTF8ToString(c));
         }
     },
 

@@ -1684,6 +1684,8 @@ public class TypingSoft : MonoBehaviour
                 string evKey;
                 if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) evKey = "Enter";
                 else if (e.keyCode == KeyCode.Backspace) evKey = "Backspace";
+                else if (e.keyCode == KeyCode.UpArrow) evKey = "ArrowUp";
+                else if (e.keyCode == KeyCode.DownArrow) evKey = "ArrowDown";
                 else evKey = ConvertKeyCodeToStr(e.keyCode, isPushedShiftKey);
                 if (!string.IsNullOrEmpty(evKey)) eventResult.HandleKey(evKey);
             }

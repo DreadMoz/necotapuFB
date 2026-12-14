@@ -45,7 +45,9 @@
   #board .rows { flex: 1; display: flex; flex-direction: column; gap: 0.8vh; min-height: 0; }
   #board .row { flex: 1; display: flex; align-items: center; gap: 1vw; padding: 0 1vw; border-radius: 1.5vh; background: #fff; font-size: 3.4vh; min-height: 0; }
   #board .row .rk { min-width: 5vw; white-space: nowrap; flex-shrink: 0; font-weight: bold; text-align: right; }
-  #board .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #board .row .nm { flex: 1; display: flex; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
+  #board .row .nm .nn { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #board .row .nm .sc { min-width: 0; margin-left: 0.3em; font-size: 0.6em; font-weight: normal; overflow: hidden; text-overflow: ellipsis; }
   #board .row .kp { font-weight: bold; text-align: right; white-space: nowrap; flex-shrink: 0; }
   #board .row .kp small { font-size: 0.45em; font-weight: normal; }
   #board .row.r1, #board .row.r2, #board .row.r3 { flex: 1.5; font-size: 5.2vh; font-weight: bold; }
@@ -207,6 +209,15 @@ const isLocal = location.hostname === "localhost" || location.hostname === "127.
 
 const $ = id => document.getElementById(id);
 
+// 学校の短い名前の表（code → short）。取れなくても動く（学校名が出ないだけ）
+let SCHOOL_SHORT = {};
+try { SCHOOL_SHORT = await (await fetch("/event-schools.json")).json(); } catch (e) { SCHOOL_SHORT = {}; }
+// 名前のあとに付ける「（三宅小）」。その他（OTHER）と所属なしは何も付けない
+function schoolOf(r) {
+  const s = r && r.c && r.c !== "OTHER" ? SCHOOL_SHORT[r.c] : "";
+  return s ? `（${s}）` : "";
+}
+
 // Firebase の設定は Hosting の予約 URL から読む（ファイルに書かない）
 const config = await (await fetch("/__/firebase/init.json")).json();
 config.databaseURL = DB_URL;
@@ -360,7 +371,7 @@ function render() {
     late += recs.filter(r => r.late).length;
     recs.sort((a, b) => b.s - a.s);
     $(`rec-${div}`).innerHTML = recs.slice(0, SHOW_MAX).map((r, i) =>
-      `<tr${r.late ? ' class="late"' : ""}><td>${i + 1}</td><td>${r.k}</td><td>${esc(r.n) || '<span class="muted">-</span>'}</td>` +
+      `<tr${r.late ? ' class="late"' : ""}><td>${i + 1}</td><td>${r.k}</td><td>${r.n ? esc(r.n) + esc(schoolOf(r)) : '<span class="muted">-</span>'}</td>` +
       `<td>${fmtTime(r.t)}${r.late ? "（あとから）" : ""}</td><td>${esc((terms[r.m] || {}).label || "")}</td>` +
       `<td>${r.n ? `<button data-delname="${div}/${esc(r.rid)}">名前を消す</button>` : ""}` +
       `<button class="danger" data-delrec="${div}/${esc(r.rid)}">記録を消す</button></td></tr>`).join("") ||
@@ -544,7 +555,7 @@ function renderBoard() {
     // 2 秒ごとの再描画でアニメーションが最初からやり直しにならないよう、内容が変わったときだけ描き直す
     const html = top.length ? top.map((r, i) =>
       `<div class="row r${i + 1}${glowUntil[r.rid] > now ? " glow" : ""}"><span class="rk">${i + 1}位</span>` +
-      `<span class="nm">${esc(r.n) || "ななしのねこ"}</span><span class="kp">${r.k} <small>たぷたぷ</small></span></div>`).join("")
+      `<span class="nm"><span class="nn">${esc(r.n) || "ななしのねこ"}</span>${r.n && schoolOf(r) ? `<span class="sc">${esc(schoolOf(r))}</span>` : ""}</span><span class="kp">${r.k} <small>たぷたぷ</small></span></div>`).join("")
       : `<div class="none">まだ きろくが ないよ</div>`;
     const sig = html.replace(/ glow/g, "") + top.map(r => glowUntil[r.rid] > now ? "g" : "").join("");
     if (boardSig[div] !== sig) { boardSig[div] = sig; $(`bd-${div}`).innerHTML = html; }

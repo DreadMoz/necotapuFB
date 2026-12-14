@@ -4,6 +4,7 @@ from collections import Counter
 SRC = sys.argv[1]
 OUT_JSON = sys.argv[2]
 OUT_MD = sys.argv[3]
+OUT_SHORT = sys.argv[4] if len(sys.argv) > 4 else None     # モニタ用の小さい表（code → short）。省略すると作らない
 
 # 学校名（設置者を外した表示名）の中心部分の読み。「小学校」などの部分は後で足す。
 R = {
@@ -189,6 +190,10 @@ other = {"code": "OTHER", "kind": "その他", "name": "その他", "short": "",
 data = {"source": "文部科学省 学校コード一覧（令和8年5月1日時点・暫定版、更新日 2026/5/20）",
         "schools": out + [other]}
 json.dump(data, open(OUT_JSON, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+if OUT_SHORT:
+    short_map = {o["code"]: o["short"] for o in out}
+    json.dump(short_map, open(OUT_SHORT, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
 kc = Counter(o["kind"] for o in out)
 with open(OUT_MD, "w", encoding="utf-8") as f:
