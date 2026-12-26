@@ -8,7 +8,7 @@ public static class EventGigaMessages
         switch (phase)
         {
             case EventGigaConfig.Phase.Preview:
-                return "1がつ30・31にち、なら共育フェスで ねこたぷブースが あるよ！\nきてくれたら この つのが もらえるよ";
+                return "1月30・31日、なら共育フェスで ねこたぷの 大会が あるよ！\nきてくれたら この つのが もらえるよ";
             case EventGigaConfig.Phase.Day:
                 return "かいじょうの モニタの すうじを いれてね";
             case EventGigaConfig.Phase.After:
@@ -19,6 +19,7 @@ public static class EventGigaMessages
     }
 
     public const string ButtonInfo = "くわしく みる";
+    public const string AfterInfo = "おうちの人と いっしょに きてね";   // 「くわしく みる」で公式サイトを開いたあと
     public const string ButtonJoin = "さんか";
     public const string ButtonCard = "カード";
     public const string ButtonBack = "もどる";

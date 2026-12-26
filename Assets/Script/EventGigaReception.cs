@@ -83,6 +83,7 @@ public class EventGigaReception : MonoBehaviour
 
     private void OpenOfficialSite()
     {
+        SetMessage(EventGigaMessages.AfterInfo);
 #if UNITY_WEBGL && !UNITY_EDITOR
         OpenUrlJslib(EventGigaConfig.OfficialUrl);
 #else

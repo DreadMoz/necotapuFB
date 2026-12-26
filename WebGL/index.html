@@ -3,23 +3,23 @@
 <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>ねこたぷ | 楽しく学べるタイピング練習ゲーム</title>
-    <meta name="description" content="ねこたぷは、ねこと一緒に冒険しながら楽しく学べるタイピング練習ゲームです。子どもたちのために開発されました。Googleアカウントでログインして、ランキングに挑戦しよう！">
-    <meta name="keywords" content="ねこたぷ,タイピング,タイピング練習,タイピングゲーム,奈良県,e-net,教育,小学生,たぷたぷ">
+    <title>ねこたぷ | 楽しく学べるタイピング練習アプリ</title>
+    <meta name="description" content="ねこたぷは、ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリです。子どもたちのために開発されました。Googleアカウントでログインして、ランキングに挑戦しよう！">
+    <meta name="keywords" content="ねこたぷ,タイピング,タイピング練習,タイピングアプリ,奈良県,e-net,教育,小学生,たぷたぷ">
     <link rel="canonical" href="https://necotapufb.web.app/">
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://necotapufb.web.app/">
-    <meta property="og:title" content="ねこたぷ | 楽しく学べるタイピング練習ゲーム">
-    <meta property="og:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習ゲーム！ランキングで友達と競い合おう。">
+    <meta property="og:title" content="ねこたぷ | 楽しく学べるタイピング練習アプリ">
+    <meta property="og:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリ！ランキングで友達と競い合おう。">
     <meta property="og:image" content="https://necotapufb.web.app/necotapu.ico">
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:url" content="https://necotapufb.web.app/">
-    <meta property="twitter:title" content="ねこたぷ | 楽しく学べるタイピング練習ゲーム">
-    <meta property="twitter:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習ゲーム！ランキングで友達と競い合おう。">
+    <meta property="twitter:title" content="ねこたぷ | 楽しく学べるタイピング練習アプリ">
+    <meta property="twitter:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリ！ランキングで友達と競い合おう。">
 
     <link rel="shortcut icon" href="necotapu.ico">
     <link rel="stylesheet" href="style.css">
@@ -62,7 +62,7 @@
         <div id="login-overlay" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:100; justify-content:center; align-items:center; flex-direction:column;">
             <div style="background:rgba(255, 255, 255, 0.9); padding:30px; border-radius:15px; text-align:center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); max-width: 400px; width: 90%;">
                 <h2 style="margin-top:0; color:#333;">ログインほうほうをえらんでね</h2>
-                <p style="color:#666; margin-bottom:20px;">ゲームデータをほぞんするためにログインしてね</p>
+                <p style="color:#666; margin-bottom:20px;">データをほぞんするためにログインしてね</p>
                 
                 <button id="btn-google" style="display:block; width:100%; padding:12px; margin:10px 0; border:none; border-radius:5px; background:#4285F4; color:white; font-size:16px; cursor:pointer; font-weight:bold;">
                     Googleでログイン
@@ -105,7 +105,7 @@
             <li>🐾 <strong>ねこと冒険：</strong> かわいいねこたちと一緒にタイピングのれんしゅうができるよ。</li>
             <li>🏆 <strong>ランキング：</strong> 自分のタイピングのはやさ（たぷたぷ）を記録し、友達やほかのユーザーときょうそうできるよ。</li>
             <li>🛡️ <strong>安全なログイン：</strong> 学校のGoogleアカウントでかんたんにログイン・データのほぞんができるよ。</li>
-            <li>🎮 <strong>ゲーム性：</strong> れんしゅうをしてシーカー（お金）をため、アイテムをゲットしよう！</li>
+            <li>🎁 <strong>ごほうび：</strong> れんしゅうをしてシーカー（お金）をため、アイテムをゲットしよう！</li>
         </ul>
         <p>タイピングれんしゅうをこれから始める小学生から、さらなるスピードアップを目指す中高生まで、はばひろく楽しめる内容になっています。毎日コツコツれんしゅうをして、タイピングマスターをめざそう！</p>
         <p>タイピング練習場でコインをタップすると、指の使い方をマスターするためのモードになるよ。シーカーがいっぱいもらえるからがんばってみてね。正しい指の使い方をみにつけるのが、タイピングマスターへのちかみちだよ。</p>
@@ -185,10 +185,10 @@
         }
 
         // R2 公開 URL（末尾スラッシュなし）。ローカルで Build を同一オリジンに置くときは "" に。
-        var ASSET_BASE_URL = "https://pub-8aeaa91eec6c4eb2b570150a59c60a4d.r2.dev";
+        var ASSET_BASE_URL = "https://data.necotapu.com";
         var buildUrl = ASSET_BASE_URL ? ASSET_BASE_URL.replace(/\/$/, "") + "/Build" : "Build";
         // R2 を同じパスで上書きしたときのブラウザキャッシュ対策。Build 載せ替えのたびに 1.42 のように一段上げる。
-        var cacheBust = "?v=" + "1.56";
+        var cacheBust = "?v=" + "1.57";
         var loaderUrl = buildUrl + "/WebGL.loader.js" + cacheBust;
         var config = {
           dataUrl: buildUrl + "/WebGL.data.unityweb" + cacheBust,
