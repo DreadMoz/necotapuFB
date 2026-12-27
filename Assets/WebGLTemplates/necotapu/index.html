@@ -6,18 +6,18 @@
     <title>ねこたぷ | 楽しく学べるタイピング練習アプリ</title>
     <meta name="description" content="ねこたぷは、ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリです。子どもたちのために開発されました。Googleアカウントでログインして、ランキングに挑戦しよう！">
     <meta name="keywords" content="ねこたぷ,タイピング,タイピング練習,タイピングアプリ,奈良県,e-net,教育,小学生,たぷたぷ">
-    <link rel="canonical" href="https://necotapufb.web.app/">
+    <link rel="canonical" href="https://tapu.necotapu.com/">
     
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://necotapufb.web.app/">
+    <meta property="og:url" content="https://tapu.necotapu.com/">
     <meta property="og:title" content="ねこたぷ | 楽しく学べるタイピング練習アプリ">
     <meta property="og:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリ！ランキングで友達と競い合おう。">
-    <meta property="og:image" content="https://necotapufb.web.app/necotapu.ico">
+    <meta property="og:image" content="https://tapu.necotapu.com/necotapu.ico">
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
-    <meta property="twitter:url" content="https://necotapufb.web.app/">
+    <meta property="twitter:url" content="https://tapu.necotapu.com/">
     <meta property="twitter:title" content="ねこたぷ | 楽しく学べるタイピング練習アプリ">
     <meta property="twitter:description" content="ねこと一緒に冒険しながら楽しく学べるタイピング練習アプリ！ランキングで友達と競い合おう。">
 
@@ -185,7 +185,11 @@
         }
 
         // R2 公開 URL（末尾スラッシュなし）。ローカルで Build を同一オリジンに置くときは "" に。
-        var ASSET_BASE_URL = "https://data.necotapu.com";
+        var ASSET_BASE_URL = "https://pub-8aeaa91eec6c4eb2b570150a59c60a4d.r2.dev";
+        // tapu.necotapu.com で開いたときは、データも necotapu.com から読む（フィルタは *.necotapu.com の許可だけで済む）。
+        // necotapufb.web.app で開いたときは、今までどおり r2.dev から読む（すでに r2.dev を許可している学校のため）。
+        var IS_NECOTAPU_DOMAIN = /(^|\.)necotapu\.com$/.test(location.hostname);
+        if (IS_NECOTAPU_DOMAIN && ASSET_BASE_URL) ASSET_BASE_URL = "https://data.necotapu.com";
         var buildUrl = ASSET_BASE_URL ? ASSET_BASE_URL.replace(/\/$/, "") + "/Build" : "Build";
         // R2 を同じパスで上書きしたときのブラウザキャッシュ対策。Build 載せ替えのたびに 1.42 のように一段上げる。
         var cacheBust = "?v=" + "1.58";
@@ -875,7 +879,7 @@
             // Firebase設定オブジェクトを作成
             const firebaseConfig = {
                 apiKey: window.unityServiceToken,
-                authDomain: window.unityAuthDomain,
+                authDomain: /(^|\.)necotapu\.com$/.test(location.hostname) ? location.hostname : window.unityAuthDomain,  // tapu.necotapu.com ではログイン画面も同じドメインから開く
                 projectId: window.unityProjectCode,
                 storageBucket: window.unityStorageBucket,
                 messagingSenderId: window.unityMessagingSenderCode,
