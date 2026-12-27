@@ -39,6 +39,10 @@ public class TypingRoom : MonoBehaviour
     private GameObject coinPrefab; // ゆびモード用コインプレハブ
     [SerializeField]
     private Transform coinParent;  // コインを表示する親オブジェクト
+    [SerializeField]
+    private SpeechBubble yubiBubble; // ゆびモードのメダルの上に出す吹き出し（空なら出さない）
+    [SerializeField]
+    private string yubiBubbleText = "ゆびモード";
 
     private bool goNextScene = false;    // 次のシーンに遷移するためのフラグ
     
@@ -84,9 +88,11 @@ public class TypingRoom : MonoBehaviour
 
         // コインを生成
         int yubiCount = gm.savedata.Settings[se.YubiCnt];
+        GameObject topCoin = null; // いちばん上のメダル（吹き出しを出す相手）
         for (int i = 0; i < yubiCount; i++)
         {
             GameObject coin = Instantiate(coinPrefab, coinParent, false);
+            topCoin = coin;
             
             // 位置調整 (重ねないようにずらす)
             // プレハブにRectTransformがついていない(Transformのみ)場合に対応するため、transform.localPositionを直接操作する
@@ -115,6 +121,13 @@ public class TypingRoom : MonoBehaviour
                 btn = coin.AddComponent<Button>();
             }
             btn.onClick.AddListener(StartYubiMode);
+        }
+
+        // いちばん上のメダルの上に「ゆびモード」の吹き出しを出す（メダルがないときは消す）
+        if (yubiBubble != null)
+        {
+            if (topCoin != null) yubiBubble.Show(topCoin.transform, yubiBubbleText);
+            else yubiBubble.Hide();
         }
     }
 
