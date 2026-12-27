@@ -96,6 +96,7 @@ public class GameManager : MonoBehaviour
 
     [SerializeField]
     private TMP_Text talk;
+    private LevelHud levelHud;
 
     Vector3 chaseOffset = new Vector3(0f, 8f, -14f);
     Quaternion chaseRotation = Quaternion.Euler(18.5f, 0f, 0f);
@@ -282,6 +283,7 @@ public class GameManager : MonoBehaviour
                 MistypedSentences.Clear();
             }
             npcManager.SpawnNPCs();
+            CreateLevelHud();
             if (savedata.Equipment[eq.CatBody] != 0)
             {
                 chibiCat.setChara(savedata.Equipment[eq.CatBody]);
@@ -300,6 +302,7 @@ public class GameManager : MonoBehaviour
         {
             // ゆびモードの回数リセット処理
             CheckDailyReset();
+            CreateLevelHud();
 
             if (setting != null) 
             {
@@ -381,6 +384,17 @@ public class GameManager : MonoBehaviour
             }
             MistypedSentences.Clear();  // リストから全ての要素を削除
         }
+    }
+
+    /// <summary>ワールド画面の左上にレベルを出す。イベントの端末では出さない。</summary>
+    private void CreateLevelHud()
+    {
+        if (eventMode || levelHud != null) return;
+        Canvas canvas = status != null ? status.GetComponentInParent<Canvas>() : null;
+        levelHud = LevelHud.Create(this, canvas, talk);
+#if UNITY_EDITOR
+        LevelSystem.SelfCheck();
+#endif
     }
 
     // Update is called once per frame
