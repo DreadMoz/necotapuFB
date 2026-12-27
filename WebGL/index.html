@@ -188,7 +188,7 @@
         var ASSET_BASE_URL = "https://data.necotapu.com";
         var buildUrl = ASSET_BASE_URL ? ASSET_BASE_URL.replace(/\/$/, "") + "/Build" : "Build";
         // R2 を同じパスで上書きしたときのブラウザキャッシュ対策。Build 載せ替えのたびに 1.42 のように一段上げる。
-        var cacheBust = "?v=" + "1.57";
+        var cacheBust = "?v=" + "1.58";
         var loaderUrl = buildUrl + "/WebGL.loader.js" + cacheBust;
         var config = {
           dataUrl: buildUrl + "/WebGL.data.unityweb" + cacheBust,
