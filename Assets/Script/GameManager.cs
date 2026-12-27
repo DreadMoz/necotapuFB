@@ -96,7 +96,8 @@ public class GameManager : MonoBehaviour
 
     [SerializeField]
     private TMP_Text talk;
-    private LevelHud levelHud;
+    [SerializeField]
+    private LevelHud levelHud;           // 左上のレベル表示（シーンの Canvas に置いたもの）
 
     Vector3 chaseOffset = new Vector3(0f, 8f, -14f);
     Quaternion chaseRotation = Quaternion.Euler(18.5f, 0f, 0f);
@@ -389,9 +390,13 @@ public class GameManager : MonoBehaviour
     /// <summary>ワールド画面の左上にレベルを出す。イベントの端末では出さない。</summary>
     private void CreateLevelHud()
     {
-        if (eventMode || levelHud != null) return;
-        Canvas canvas = status != null ? status.GetComponentInParent<Canvas>() : null;
-        levelHud = LevelHud.Create(this, canvas, talk);
+        if (levelHud == null) return;
+        if (eventMode)
+        {
+            levelHud.gameObject.SetActive(false);
+            return;
+        }
+        levelHud.Init(this);
 #if UNITY_EDITOR
         LevelSystem.SelfCheck();
 #endif

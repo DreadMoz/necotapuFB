@@ -3,50 +3,65 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// ワールド画面の左上に「レベル」と次のレベルまでのゲージを出す。シーンは触らず、実行時に既存の Canvas の子として作る。
-/// 前に見たレベル（Settings[se.LastLevel]）より上がっていたら、画面の真ん中に「レベルアップ！」を数秒出す。
+/// ワールド画面の左上に「レベル」と次のレベルまでのゲージを出す。
+/// UI はシーンに置いたもの（このスクリプトの欄につないだもの）をそのまま使うので、位置・大きさ・色はシーンで自由に変えてよい。
+/// ・はじめて置くときは、このコンポーネントの ⋮ メニュー →「UI を作る」で、ひととおりの UI が子に作られる。
+/// ・前に見たレベル（Settings[se.LastLevel]）より上がっていたら、「レベルアップ！」のお知らせ（popup）を数秒出す。
 /// ・Settings[se.LastLevel] が 0（はじめて）のときは、お知らせを出さずに今のレベルを入れるだけ。
-/// ・ゲストモードでは、お知らせも保存もしない。
-/// ・保存は、ふだんの saveGameData() に任せる（ここでは呼ばない）。
+/// ・お店のアイテムがふえたとき（ShopList.ShopTier が上がったとき）は、同じお知らせの枠で Shop Text だけを出す（Title・Body は隠す）。
+///   レベルアップと同時なら、レベルアップのお知らせが消えたあとに続けて出す。
+///   前に見た段階は Settings[se.LastShopTier]（段階＋1。0 ははじめて＝お知らせを出さず今の段階を入れるだけ）。
+/// ・ゲストモードでは、お知らせも保存もしない。保存は、ふだんの saveGameData() に任せる。
 /// </summary>
 public class LevelHud : MonoBehaviour
 {
+    [Header("表示（シーンに置いた UI をつなぐ）")]
+    [SerializeField] private TMP_Text levelText;            // 「レベル 12」
+    [SerializeField] private string levelFormat = "レベル {0}";
+    [SerializeField] private RectTransform gaugeFill;       // ゲージの中身（親＝ゲージの枠いっぱいを 100% とする）
+
+    [Header("レベルアップのお知らせ")]
+    [SerializeField] private GameObject popup;              // お知らせ全体（ふだんは非表示）
+    [SerializeField] private TMP_Text popupTitle;           // 「レベルアップ！」（お店のお知らせのときは隠す）
+    [SerializeField] private TMP_Text popupBody;            // 「レベル 12 に なったよ」
+    [SerializeField] private string popupFormat = "レベル {0} に なったよ";
+
+    [Header("お店のアイテムがふえたときのお知らせ")]
+    [SerializeField] private TMP_Text shopText;             // お店のお知らせの文字（LevelUpPopup の子）
+    [SerializeField] private string shopLine = "おみせのアイテムが ふえたよ";
+    [SerializeField] private float popupSeconds = 3f;       // 出す長さ（秒）。最後の 0.5 秒でうすくなって消える
+
+    [Header("「UI を作る」で使うフォント（TMP の文字をどれか 1 つ）")]
+    [SerializeField] private TMP_Text fontSource;
+
     private const float RefreshInterval = 0.5f;     // 星・アイテムの数を数え直す間隔（秒）
-    private const float PopupSeconds = 3f;          // お知らせを出す長さ（秒）
 
     private GameManager gm;
     private ShopData shop;
-    private RectTransform canvasRect;
-    private RectTransform panel;
-    private RectTransform gaugeFill;
-    private TMP_Text levelText;
-    private RectTransform popup;
-    private TMP_Text popupTitle;
-    private TMP_Text popupBody;
     private CanvasGroup popupGroup;
-    private Vector2 lastCanvasSize;
     private float nextRefresh;
     private float popupTimer;
     private int shownPoints = -1;
+    private bool shopPending;           // レベルアップのお知らせのあとに、お店のお知らせを出す
+    private bool ready;
 
-    /// <summary>fontSource と同じ Canvas の子に作る。作れなければ null。</summary>
-    public static LevelHud Create(GameManager gm, Canvas canvas, TMP_Text fontSource)
+    /// <summary>GameManager から呼ぶ。ワールド画面に入ったとき・戻ったとき。</summary>
+    public void Init(GameManager manager)
     {
-        if (gm == null || fontSource == null) return null;
-        if (canvas == null) canvas = fontSource.canvas;
-        if (canvas == null) return null;
-        canvas = canvas.rootCanvas;
-
-        var go = new GameObject("LevelHud", typeof(RectTransform));
-        go.transform.SetParent(canvas.transform, false);
-        go.transform.SetAsFirstSibling();       // ほかの画面（ステータスなど）より後ろに置く
-        var hud = go.AddComponent<LevelHud>();
-        hud.gm = gm;
-        hud.canvasRect = canvas.GetComponent<RectTransform>();
-        hud.shop = FindShopData();
-        hud.Build(go.GetComponent<RectTransform>(), fontSource);
-        hud.Refresh(true);
-        return hud;
+        gm = manager;
+        if (shop == null) shop = FindShopData();
+        if (popup != null)
+        {
+            popupGroup = popup.GetComponent<CanvasGroup>();
+            if (popupGroup == null) popupGroup = popup.AddComponent<CanvasGroup>();
+            popupGroup.blocksRaycasts = false;
+            popupGroup.interactable = false;
+            popup.SetActive(false);
+        }
+        gameObject.SetActive(true);
+        ready = true;
+        shownPoints = -1;
+        Refresh(true);
     }
 
     /// <summary>図鑑（CollectionItem）が持っている ShopData を、読み込み済みのものから探す。</summary>
@@ -56,75 +71,9 @@ public class LevelHud : MonoBehaviour
         return all.Length > 0 ? all[0] : null;
     }
 
-    private void Build(RectTransform root, TMP_Text fontSource)
-    {
-        root.anchorMin = Vector2.zero;
-        root.anchorMax = Vector2.one;
-        root.offsetMin = Vector2.zero;
-        root.offsetMax = Vector2.zero;
-
-        // 左上のレベル表示
-        var panelGo = new GameObject("Panel", typeof(RectTransform), typeof(Image));
-        panelGo.transform.SetParent(root, false);
-        panel = panelGo.GetComponent<RectTransform>();
-        var panelImage = panelGo.GetComponent<Image>();
-        panelImage.color = new Color(0f, 0f, 0f, 0.4f);
-        panelImage.raycastTarget = false;
-
-        levelText = MakeText("LevelText", panel, fontSource, FontStyles.Bold, TextAlignmentOptions.Left);
-
-        var gaugeBg = new GameObject("GaugeBack", typeof(RectTransform), typeof(Image));
-        gaugeBg.transform.SetParent(panel, false);
-        gaugeBg.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.25f);
-        gaugeBg.GetComponent<Image>().raycastTarget = false;
-
-        var fill = new GameObject("GaugeFill", typeof(RectTransform), typeof(Image));
-        fill.transform.SetParent(gaugeBg.transform, false);
-        fill.GetComponent<Image>().color = new Color(1f, 0.85f, 0.2f, 1f);
-        fill.GetComponent<Image>().raycastTarget = false;
-        gaugeFill = fill.GetComponent<RectTransform>();
-        gaugeFill.anchorMin = new Vector2(0f, 0f);
-        gaugeFill.anchorMax = new Vector2(0f, 1f);
-        gaugeFill.pivot = new Vector2(0f, 0.5f);
-        gaugeFill.offsetMin = Vector2.zero;
-        gaugeFill.offsetMax = Vector2.zero;
-
-        // レベルアップのお知らせ
-        var popupGo = new GameObject("LevelUpPopup", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
-        popupGo.transform.SetParent(root, false);
-        popup = popupGo.GetComponent<RectTransform>();
-        popupGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.6f);
-        popupGo.GetComponent<Image>().raycastTarget = false;
-        popupGroup = popupGo.GetComponent<CanvasGroup>();
-        popupGroup.blocksRaycasts = false;
-        popupGroup.interactable = false;
-        popupTitle = MakeText("Title", popup, fontSource, FontStyles.Bold, TextAlignmentOptions.Center);
-        popupTitle.color = new Color(1f, 0.9f, 0.3f, 1f);
-        popupBody = MakeText("Body", popup, fontSource, FontStyles.Bold, TextAlignmentOptions.Center);
-        popupGo.SetActive(false);
-
-        Layout();
-    }
-
-    private static TMP_Text MakeText(string name, RectTransform parent, TMP_Text fontSource, FontStyles style, TextAlignmentOptions align)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-        go.transform.SetParent(parent, false);
-        var t = go.GetComponent<TextMeshProUGUI>();
-        t.font = fontSource.font;
-        t.fontSharedMaterial = fontSource.fontSharedMaterial;
-        t.fontStyle = style;
-        t.color = Color.white;
-        t.alignment = align;
-        t.enableWordWrapping = false;
-        t.overflowMode = TextOverflowModes.Overflow;
-        t.raycastTarget = false;
-        return t;
-    }
-
     void Update()
     {
-        if (canvasRect != null && canvasRect.rect.size != lastCanvasSize) Layout();
+        if (!ready) return;
 
         if (Time.unscaledTime >= nextRefresh)
         {
@@ -132,11 +81,19 @@ public class LevelHud : MonoBehaviour
             Refresh(false);
         }
 
-        if (popup != null && popup.gameObject.activeSelf)
+        if (popup != null && popup.activeSelf)
         {
             popupTimer -= Time.unscaledDeltaTime;
-            popupGroup.alpha = Mathf.Clamp01(popupTimer / 0.5f);    // 最後の 0.5 秒でフェードアウト
-            if (popupTimer <= 0f) popup.gameObject.SetActive(false);
+            if (popupGroup != null) popupGroup.alpha = Mathf.Clamp01(popupTimer / 0.5f);
+            if (popupTimer <= 0f)
+            {
+                popup.SetActive(false);
+                if (shopPending)
+                {
+                    shopPending = false;
+                    ShowShop();
+                }
+            }
         }
     }
 
@@ -149,72 +106,225 @@ public class LevelHud : MonoBehaviour
         shownPoints = points;
 
         int level = LevelSystem.LevelOf(points);
-        levelText.text = "レベル " + level;
-        float progress = LevelSystem.Progress(points);
-        gaugeFill.anchorMax = new Vector2(progress, 1f);
+        if (levelText != null) levelText.text = string.Format(levelFormat, level);
+        if (gaugeFill != null)
+        {
+            float progress = LevelSystem.Progress(points);
+            gaugeFill.anchorMin = new Vector2(0f, gaugeFill.anchorMin.y);
+            gaugeFill.anchorMax = new Vector2(progress, gaugeFill.anchorMax.y);
+        }
 
-        CheckLevelUp(level);
+        CheckNews(level);
     }
 
-    private void CheckLevelUp(int level)
+    /// <summary>レベルアップ・お店のアイテムがふえたかを調べ、あればお知らせを出す。</summary>
+    private void CheckNews(int level)
     {
         if (GameManager.guestMode) return;      // ゲストは保存されないので、お知らせも保存もしない
         int[] settings = gm.savedata.Settings;
-        if (settings == null || settings.Length <= se.LastLevel) return;
+        if (settings == null || settings.Length <= se.LastShopTier) return;
 
+        bool levelUp = false;
         int last = settings[se.LastLevel];
-        if (last <= 0)
-        {
-            settings[se.LastLevel] = level;     // はじめて：お知らせは出さず、今のレベルを入れるだけ
-            return;
-        }
-        if (level > last)
+        if (last <= 0) settings[se.LastLevel] = level;      // はじめて：お知らせは出さず、今のレベルを入れるだけ
+        else if (level > last)
         {
             settings[se.LastLevel] = level;
-            ShowPopup(level);
+            levelUp = true;
+        }
+
+        bool shopUp = false;
+        int tier1 = ShopList.ShopTier(gm.savedata) + 1;     // 0 と区別するため ＋1 で持つ
+        int lastTier1 = settings[se.LastShopTier];
+        if (lastTier1 <= 0) settings[se.LastShopTier] = tier1;  // はじめて：お知らせは出さない
+        else if (tier1 > lastTier1)
+        {
+            settings[se.LastShopTier] = tier1;
+            shopUp = true;
+        }
+
+        if (levelUp || shopUp) ShowNews(level, levelUp, shopUp);
+    }
+
+    /// <summary>レベルアップを先に出し、お店のお知らせはそのあと。お店だけならすぐ出す。</summary>
+    private void ShowNews(int level, bool levelUp, bool shopUp)
+    {
+        if (levelUp)
+        {
+            ShowLevelUp(level);
+            if (shopUp) shopPending = true;
+        }
+        else if (shopUp)
+        {
+            if (popup != null && popup.activeSelf) shopPending = true;   // 出している途中なら、終わってから
+            else ShowShop();
         }
     }
 
-    private void ShowPopup(int level)
+    private void ShowLevelUp(int level)
     {
-        popupTitle.text = "レベルアップ！";
-        popupBody.text = "レベル " + level + " に なったよ";
-        popupTimer = PopupSeconds;
-        popupGroup.alpha = 1f;
-        popup.gameObject.SetActive(true);
-        Layout();
+        if (popup == null) return;
+        SetVisible(popupTitle, true);
+        SetVisible(popupBody, true);
+        SetVisible(shopText, false);
+        if (popupBody != null) popupBody.text = string.Format(popupFormat, level);
+        Open();
     }
 
-    private void Layout()
+    private void ShowShop()
     {
-        if (canvasRect == null) return;
-        Vector2 size = canvasRect.rect.size;
-        lastCanvasSize = size;
-        float h = size.y;
+        if (popup == null || shopText == null) return;
+        SetVisible(popupTitle, false);
+        SetVisible(popupBody, false);
+        SetVisible(shopText, true);
+        shopText.text = shopLine;
+        Open();
+    }
 
-        // 左上：文字 ＋ 細いゲージ
-        float textSize = h * 0.04f;
-        float margin = h * 0.015f;
-        float pad = h * 0.01f;
-        float width = textSize * 6f;
-        float gaugeHeight = Mathf.Max(4f, h * 0.008f);
-        float height = textSize * 1.3f + gaugeHeight + pad * 3f;
-        SetRect(panel, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(margin, -margin), new Vector2(width, height));
-        levelText.fontSize = textSize;
-        SetRect(levelText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -pad), new Vector2(-pad * 2f, textSize * 1.3f));
-        var gaugeBack = (RectTransform)gaugeFill.parent;
-        SetRect(gaugeBack, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, pad), new Vector2(-pad * 2f, gaugeHeight));
+    private void Open()
+    {
+        popupTimer = popupSeconds;
+        if (popupGroup != null) popupGroup.alpha = 1f;
+        popup.SetActive(true);
+    }
 
-        // 真ん中：お知らせ
-        float titleSize = h * 0.09f;
-        float bodySize = h * 0.05f;
-        float popupWidth = Mathf.Min(size.x * 0.9f, h * 1.1f);
-        float popupHeight = titleSize * 1.4f + bodySize * 1.6f;
-        SetRect(popup, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(popupWidth, popupHeight));
-        popupTitle.fontSize = titleSize;
-        popupBody.fontSize = bodySize;
-        SetRect(popupTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -titleSize * 0.1f), new Vector2(0f, titleSize * 1.3f));
-        SetRect(popupBody.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, bodySize * 0.2f), new Vector2(0f, bodySize * 1.4f));
+    private static void SetVisible(TMP_Text t, bool on)
+    {
+        if (t != null) t.gameObject.SetActive(on);
+    }
+
+    /// <summary>エディタで試すとき用（⋮ メニュー、再生中のみ）。</summary>
+    [ContextMenu("お知らせを試しに出す：レベルアップ（再生中）")]
+    private void TestPopupLevel() { TestPopup(true, false); }
+    [ContextMenu("お知らせを試しに出す：お店だけ（再生中）")]
+    private void TestPopupShop() { TestPopup(false, true); }
+    [ContextMenu("お知らせを試しに出す：両方（再生中）")]
+    private void TestPopupBoth() { TestPopup(true, true); }
+
+    private void TestPopup(bool levelUp, bool shopUp)
+    {
+        if (!Application.isPlaying || gm == null) return;
+        ShowNews(LevelSystem.LevelOf(LevelSystem.Points(gm.savedata, shop)), levelUp, shopUp);
+    }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// ひととおりの UI（左上のパネル・文字・ゲージ、真ん中のお知らせ）を子に作り、欄につなぐ。
+    /// 作ったあとは、シーンで位置・大きさ・色を自由に変えてよい（再生しても上書きしない）。
+    /// </summary>
+    [ContextMenu("UI を作る")]
+    private void BuildUI()
+    {
+        if (fontSource == null)
+        {
+            Debug.LogWarning("LevelHud：「Font Source」に TMP の文字をどれか 1 つ入れてから「UI を作る」をしてください。");
+            return;
+        }
+        if (levelText != null || popup != null)
+        {
+            Debug.LogWarning("LevelHud：もう UI があります。作り直すときは、子のオブジェクトを消し、欄を空にしてからにしてください。");
+            return;
+        }
+
+        var root = (RectTransform)transform;
+        UnityEditor.Undo.RecordObject(this, "LevelHud UI を作る");
+
+        // 左上のパネル
+        var panel = MakeImage("Panel", root, new Color(0f, 0f, 0f, 0.4f));
+        SetRect(panel, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -20f), new Vector2(260f, 70f));
+        levelText = MakeText("LevelText", panel, 36f, TextAlignmentOptions.Left);
+        levelText.text = string.Format(levelFormat, 1);
+        SetRect(levelText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -6f), new Vector2(-24f, 44f));
+        var gaugeBack = MakeImage("GaugeBack", panel, new Color(1f, 1f, 1f, 0.25f));
+        SetRect(gaugeBack, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 10f), new Vector2(-24f, 8f));
+        gaugeFill = MakeImage("GaugeFill", gaugeBack, new Color(1f, 0.85f, 0.2f, 1f));
+        gaugeFill.anchorMin = new Vector2(0f, 0f);
+        gaugeFill.anchorMax = new Vector2(0.5f, 1f);
+        gaugeFill.pivot = new Vector2(0f, 0.5f);
+        gaugeFill.offsetMin = Vector2.zero;
+        gaugeFill.offsetMax = Vector2.zero;
+
+        // 真ん中のお知らせ
+        var pop = MakeImage("LevelUpPopup", root, new Color(0f, 0f, 0f, 0.6f));
+        SetRect(pop, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(700f, 220f));
+        pop.gameObject.AddComponent<CanvasGroup>();
+        var title = MakeText("Title", pop, 80f, TextAlignmentOptions.Center);
+        popupTitle = title;
+        title.text = "レベルアップ！";
+        title.color = new Color(1f, 0.9f, 0.3f, 1f);
+        SetRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(0f, 110f));
+        popupBody = MakeText("Body", pop, 44f, TextAlignmentOptions.Center);
+        popupBody.text = string.Format(popupFormat, 2);
+        SetRect(popupBody.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(0f, 64f));
+        popup = pop.gameObject;
+        popup.SetActive(false);
+
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+    }
+
+    /// <summary>
+    /// すでに「UI を作る」をしたあとに、お店のお知らせ用の文字（Shop Text）と Popup Title の欄を足す。
+    /// Shop Text は Body の下に作るので、LevelUpPopup の高さや位置はシーンで合わせること。
+    /// </summary>
+    [ContextMenu("お店のお知らせの文字を足す")]
+    private void BuildShopText()
+    {
+        if (popup == null)
+        {
+            Debug.LogWarning("LevelHud：先に「UI を作る」をしてください。");
+            return;
+        }
+        UnityEditor.Undo.RecordObject(this, "LevelHud お店の文字を足す");
+        if (popupTitle == null)
+        {
+            var t = popup.transform.Find("Title");
+            if (t != null) popupTitle = t.GetComponent<TMP_Text>();
+        }
+        if (shopText == null)
+        {
+            if (fontSource == null)
+            {
+                Debug.LogWarning("LevelHud：「Font Source」に TMP の文字をどれか 1 つ入れてください。");
+                return;
+            }
+            var pop = (RectTransform)popup.transform;
+            shopText = MakeText("ShopText", pop, 40f, TextAlignmentOptions.Center);
+            shopText.text = shopLine;
+            shopText.color = new Color(0.6f, 1f, 0.6f, 1f);
+            SetRect(shopText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(0f, 56f));
+        }
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+    }
+
+    private static RectTransform MakeImage(string name, RectTransform parent, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        UnityEditor.Undo.RegisterCreatedObjectUndo(go, "LevelHud UI を作る");
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+        return (RectTransform)go.transform;
+    }
+
+    private TMP_Text MakeText(string name, RectTransform parent, float size, TextAlignmentOptions align)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+        UnityEditor.Undo.RegisterCreatedObjectUndo(go, "LevelHud UI を作る");
+        go.transform.SetParent(parent, false);
+        var t = go.GetComponent<TextMeshProUGUI>();
+        t.font = fontSource.font;
+        t.fontSharedMaterial = fontSource.fontSharedMaterial;
+        t.fontStyle = FontStyles.Bold;
+        t.fontSize = size;
+        t.color = Color.white;
+        t.alignment = align;
+        t.enableWordWrapping = false;
+        t.overflowMode = TextOverflowModes.Overflow;
+        t.raycastTarget = false;
+        return t;
     }
 
     private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 pos, Vector2 sizeDelta)
@@ -225,4 +335,5 @@ public class LevelHud : MonoBehaviour
         rt.anchoredPosition = pos;
         rt.sizeDelta = sizeDelta;
     }
+#endif
 }

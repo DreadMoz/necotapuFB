@@ -38,7 +38,7 @@ public class ShopList : MonoBehaviour
     [SerializeField]
     private Setting setting;
     public int tabNo = 0;
-    int[] rankScore = { 0, 40, 80, 120, 200, 263};
+    static readonly int[] rankScore = { 0, 40, 80, 120, 200, 263};
     int[] openWeapon = { 3, 7, 11, 15, 19, 25};
     int[] openGlasses = { 3, 5, 8, 10, 12, 13};
     int[] openHat = { 3, 5, 6, 8, 12, 14};
@@ -126,23 +126,24 @@ public class ShopList : MonoBehaviour
         shopItemParentRectTransform.sizeDelta = new Vector2(shopItemParentRectTransform.sizeDelta.x, contentHeight);
     }
 
+    /// <summary>
+    /// お店に並ぶアイテムの段階（0〜5）。練習のメダルの合計（getTotalMedal）で決まる。
+    /// 段階が上がると、お店のアイテムがふえる（LevelHud がお知らせを出すのにも使う）。
+    /// </summary>
+    public static int ShopTier(SaveData data)
+    {
+        if (data == null) return 0;
+        int total = data.getTotalMedal();
+        for (int no = rankScore.Length - 1; no >= 1; no--)
+        {
+            if (rankScore[no] < total) return no;
+        }
+        return 0;
+    }
+
     public int getItemLimit(int kind)
     {
-        int total = gm.savedata.getTotalMedal();
-        int limitNo;
-        if (rankScore[5] < total) {
-            limitNo = 5;
-        } else if (rankScore[4] < total) {
-            limitNo = 4;
-        } else if (rankScore[3] < total) {
-            limitNo = 3;
-        } else if (rankScore[2] < total) {
-            limitNo = 2;
-        } else if (rankScore[1] < total) {
-            limitNo = 1;
-        } else {
-            limitNo = 0;
-        }
+        int limitNo = ShopTier(gm.savedata);
         switch (kind)
         {
             case 0:
