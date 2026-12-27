@@ -57,7 +57,7 @@ public class se
     public const int YubiCnt = 7;
     public const int YubiDate = 8;
     public const int Ghost = 9;     // ゴースト表示（0=オフ, 1=オン）
-    public const int dummy10 = 10;
+    public const int LastLevel = 10;    // 前に見たレベル（0=まだ見ていない）
     public const int dummy11 = 11;
     public const int dummy12 = 12;
     public const int dummy13 = 13;
@@ -318,7 +318,7 @@ public class SaveData : ScriptableObject
         Settings[se.YubiCnt] = 0;      // 未使用
         Settings[se.YubiDate] = 0;      // 未使用
         Settings[se.Ghost] = 0;       // ゴースト表示（最初はオフ）
-        Settings[se.dummy10] = 0;     // 未使用
+        Settings[se.LastLevel] = 0;    // 前に見たレベル
         Settings[se.dummy11] = 0;     // 未使用
         Settings[se.dummy12] = 0;     // 未使用
         Settings[se.dummy13] = 0;     // 未使用
