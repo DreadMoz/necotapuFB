@@ -78,11 +78,12 @@ public class Confirmation : MonoBehaviour
                 talk.text = "まいどありがとうございます！";
                 hide();
 
-                inventoryui.setAllItems();
                 statusui.dispStatus();
                 shopListReset.ShowItemList(shopListReset.tabNo);
 
-                inventoryui.turnImage(blankIndex);
+                // お店ではインベントリを閉じているので、買ったら出して、入ったアイテムをくるっと回す
+                gm.ShowInventoryInShop();
+                StartCoroutine(ShowBoughtItem(blankIndex));
             }
             else
             {
@@ -102,6 +103,17 @@ public class Confirmation : MonoBehaviour
             Debug.Log("インベントリに空きが見つかりませんでした。Confirmation.Buy");
             hide();
         }
+    }
+
+    // インベントリが出てから（閉じている間はマスが見つからないため）、持ち物を描き直して、買ったマスを回す
+    private System.Collections.IEnumerator ShowBoughtItem(int blankIndex)
+    {
+        float limit = Time.realtimeSinceStartup + 3f;
+        while (!inventoryui.gameObject.activeInHierarchy && Time.realtimeSinceStartup < limit) yield return null;
+        yield return null;
+        inventoryui.setAllItems();
+        statusui.dispStatus();
+        inventoryui.turnImage(blankIndex);
     }
 
     public void selectNo()

@@ -795,19 +795,32 @@ public class OnlineRace : MonoBehaviour
         }
     }
 
-    // にせの子どもの装備（体・手・頭・メガネをいろいろに。見分けやすいように）
+    // にせの子どもの装備（体・両手・頭・メガネを、今あるアイテムぜんぶからいろいろに。紹介用の画面にも使えるように）
+    // 体 201〜209、手 1〜25（25 は大きいカメ）・241・242（イベント）、メガネ 121〜133、ぼうし 151〜164。何も持たない・かぶらないも少しまぜる
+    private static readonly int[] EditorHands = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 241, 242 };
+    private static readonly int[] EditorGlasses = { 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133 };
+    private static readonly int[] EditorHeads = { 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164 };
+
     private static string EditorRandomEquip()
     {
-        int[] hands = { 0, 1, 2, 3, 4, 5, 6 };
-        int[] heads = { 0, 0, 151, 152, 153, 154, 155, 156 };
-        int[] glasses = { 0, 0, 0, 121, 125, 130 };
         int[] v = new int[8];
-        v[eq.RightHand] = hands[UnityEngine.Random.Range(0, hands.Length)];
-        v[eq.Head] = heads[UnityEngine.Random.Range(0, heads.Length)];
-        v[eq.Glasses] = glasses[UnityEngine.Random.Range(0, glasses.Length)];
         v[eq.CatBody] = UnityEngine.Random.Range(201, 210);
-        v[eq.BackpackType] = (UnityEngine.Random.value < 0.2f) ? 25 : 0;
+        v[eq.RightHand] = (UnityEngine.Random.value < 0.1f) ? 0 : EditorPick(EditorHands);
+        // 左手は半分くらい。大きいカメ（25）は右手だけ
+        if (UnityEngine.Random.value < 0.5f)
+        {
+            int left = EditorPick(EditorHands);
+            v[eq.LeftHand] = (left == 25) ? 0 : left;
+        }
+        v[eq.Head] = (UnityEngine.Random.value < 0.2f) ? 0 : EditorPick(EditorHeads);
+        v[eq.Glasses] = (UnityEngine.Random.value < 0.4f) ? 0 : EditorPick(EditorGlasses);
+        v[eq.BackpackType] = (v[eq.RightHand] == 25 || UnityEngine.Random.value < 0.15f) ? 25 : 0;
         return string.Join(",", v);
+    }
+
+    private static int EditorPick(int[] list)
+    {
+        return list[UnityEngine.Random.Range(0, list.Length)];
     }
 
     [ContextMenu("レース（主催者）：今の回のスタートがもう一度届く（主催者が戻ったときの確認）")]

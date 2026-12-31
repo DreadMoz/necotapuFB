@@ -15,6 +15,7 @@ MonoBehaviour:
   itemNo: 9
   itemName: "\u5353\u7403\u30E9\u30B1\u30C3\u30C8"
   itemType: 0
-  itemPrice: 400
+  itemPrice: 300
+  showHalfOffUi: 0
   itemImage: {fileID: 21300000, guid: 91d2e94cc6b174064a582ad86aa87be2, type: 3}
   itemMemo: "\u305F\u3063\u304D\u3085\u3046\u3067\u4F7F\u3046\u30E9\u30B1\u30C3\u30C8\u3067\u3059\u3088\u3002"
