@@ -719,8 +719,8 @@ public class TypingSoft : MonoBehaviour
         {
             if (shuffledThemes[currentThemeIndex-1].id == mailReplaceNo + 1)
             {
-                seekerBonus += 5;
-                coins.SpawnCoins(5, 0);    // コインアニメーション
+                seekerBonus += 18;          // メールアドレスを打てたときのシーカー（2027-01-01 に 5 → 18）
+                coins.SpawnCoins(22, 0);    // コインアニメーション
                 typingVoice.sayCoin3();
                 updateSeeker();
             }

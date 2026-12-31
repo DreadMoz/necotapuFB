@@ -84,6 +84,23 @@ public class GameManager : MonoBehaviour
         if (IsInventoryShown) return;
         inventoryButton.GetComponent<OpenButton>().forceOpen();
     }
+
+    /// <summary>お店に入ったとき：インベントリは出さず、ステータス（シーカー）だけ出す。</summary>
+    public void ShowStatusOnlyInShop()
+    {
+        if (status == null || statusRectTransform == null) return;
+        status.SetActive(true);
+        statusRectTransform.anchoredPosition = statusShowPos;
+        if (statusui != null) statusui.dispStatus();
+    }
+
+    /// <summary>お店を出たとき：インベントリが出ていなければ、ステータスだけ引っ込める（出ていればインベントリと一緒に引っ込む）。</summary>
+    public void HideStatusOnlyAfterShop()
+    {
+        if (IsInventoryShown || status == null || statusRectTransform == null) return;
+        status.SetActive(false);
+        statusRectTransform.anchoredPosition = statusHidePos;
+    }
     public GameObject rankingButton;    // ランキングボタン
     public GameObject settingButton;    // セッティングボタン
     public GameObject collectionMedalButton;
