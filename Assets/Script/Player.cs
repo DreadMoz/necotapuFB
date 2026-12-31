@@ -277,7 +277,7 @@ public class Player : MonoBehaviour
             inventoryButton.SetActive(false);
             collectionMedalButton.SetActive(false);
             collectionItemButton.SetActive(false);
-            inventoryButton.GetComponent<OpenButton>().forceOpen();
+            // お店に入ったときはインベントリを出さない（背景がよく見えるように）。買ったときに出す（Confirmation.Buy）
             fadeDoor.StartFadeIn();
             exitShop.SetActive(true);
             kinoko.SetActive(true);
@@ -305,7 +305,7 @@ public class Player : MonoBehaviour
             inventoryButton.SetActive(true);
             collectionMedalButton.SetActive(true);
             collectionItemButton.SetActive(true);
-            inventoryButton.GetComponent<OpenButton>().OnButton();
+            if (gm.IsInventoryShown) inventoryButton.GetComponent<OpenButton>().OnButton();   // 買ってインベントリが出ていれば引っ込める
             fadeDoor.StartFadeIn();
             exitShop.SetActive(false);
             kinoko.SetActive(false);

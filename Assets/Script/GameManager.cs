@@ -74,6 +74,16 @@ public class GameManager : MonoBehaviour
     public Ranking rankingWindow;
 
     public GameObject inventoryButton;  // インベントリボタン
+
+    /// <summary>インベントリを出しているか（出てくる途中も含む）。</summary>
+    public bool IsInventoryShown => inventory != null && inventory.activeSelf;
+
+    /// <summary>お店で買ったときに、インベントリを出す（もう出ていれば何もしない）。お店ではボタンが隠れているので、ここから開ける。</summary>
+    public void ShowInventoryInShop()
+    {
+        if (IsInventoryShown) return;
+        inventoryButton.GetComponent<OpenButton>().forceOpen();
+    }
     public GameObject rankingButton;    // ランキングボタン
     public GameObject settingButton;    // セッティングボタン
     public GameObject collectionMedalButton;
